@@ -724,8 +724,7 @@ function App() {
         ...(hasProducts ? {products:productLines.map(({product,quantity,note})=>({product_id:product.id,quantity,note:note.trim()}))} : {})
       };
       sessionStorage.setItem('mala-v5-pending',JSON.stringify(payload)); setPending(payload);
-      const endpoint = Object.hasOwn(payload, 'products') ? 'create-order-326' : 'create-order-v5';
-      const {data,error}=await db.functions.invoke(endpoint,{body:payload});
+      const {data,error}=await db.functions.invoke('create-order-326',{body:payload});
       if (!error && data?.rejected) {
         sessionStorage.removeItem('mala-v5-pending');
         setPending(null);
