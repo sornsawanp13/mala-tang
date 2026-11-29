@@ -261,14 +261,18 @@ function App() {
     const [ingredientResult, soupResult, dryResult] = await Promise.all([
       db.from('ingredients').select('*').order('name'),
       db.from('soups').select('*').order('sort_order').order('name'),
-      db.from('shop_settings').select('dry_spice_enabled,dry_spice_levels').eq('id',1).single()
+      db.from('shop_settings').select('dry_spice_enabled,dry_spice_levels').eq('id',1).maybeSingle()
     ]);
 
     if (ingredientResult.error || soupResult.error || dryResult.error) {
       setNotice(
-        ingredientResult.error?.message ||
-        soupResult.error?.message || dryResult.error?.message
+        'โหลดข้อมูลเมนูไม่สำเร็จ: ' +
+        (ingredientResult.error?.message || soupResult.error?.message || dryResult.error?.message)
       );
+      return;
+    }
+    if (!dryResult.data) {
+      setNotice('ร้านยังไม่มีแถวตั้งค่าที่จำเป็นสำหรับแสดงเมนู');
       return;
     }
 
