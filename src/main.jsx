@@ -46,10 +46,16 @@ function promptpayPayload(phone, amount) {
 
 function App() {
   const [salesConfig,setSalesConfig]=useState(null);
+  const [catalogError,setCatalogError]=useState(false);
+  const [category,setCategory]=useState('all');
+  const [productCart,setProductCart]=useState({});
   useEffect(()=>{
     if(!db)return;
     let active=true;
-    async function refreshSales(){const {data,error}=await db.from('sales_configuration').select('weighted_sales,show_images').eq('id',1).single();if(active)setSalesConfig(error?null:data);}
+    async function refreshSales(){
+      const {data,error}=await db.rpc('read_customer_catalog_326');
+      if(active){setSalesConfig(error?null:data);setCatalogError(Boolean(error));}
+    }
     refreshSales();const timer=setInterval(refreshSales,15000);
     window.addEventListener('focus',refreshSales);
     return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refreshSales);};
@@ -131,7 +137,7 @@ function App() {
       busy=true;
       try {
         const results=await Promise.all(history.map(async h=>{
-          const {data,error}=await db.rpc('track_order',{p_order_id:h.id,p_tracking_token:h.token});
+          const {data,error}=await db.rpc('track_customer_order_326',{p_order_id:h.id,p_tracking_token:h.token});
           return [h.id,error?{error:true}:data||{missing:true}];
         }));
         if(active)setTracked(Object.fromEntries(results));
@@ -350,7 +356,30 @@ function App() {
     0
   );
 
-  const cartCount = cart.length;
+  const catalog = salesConfig?.products || [];
+  const productsEnabled = salesConfig?.product_sales && (salesConfig.product_only || salesConfig.mixed_sales);
+  const productLines = Object.values(productCart).map(line => ({
+    ...line, product: catalog.find(product => product.id === line.product.id) || line.product
+  }));
+  const hasBowls = Boolean(cart.length || bowls.length);
+  const hasProducts = productLines.length > 0;
+  const formatAllowed = (!hasBowls || salesConfig?.weighted_sales) &&
+    (!hasProducts || (productsEnabled && (hasBowls ? salesConfig.mixed_sales : salesConfig.product_only)));
+  const productCount = productLines.reduce((sum, line) => sum + line.quantity, 0);
+  const cartCount = cart.length + bowls.length + productCount;
+  const productTotal = productLines.reduce((sum, line) => sum + Math.round(Number(line.product.price) * 100) * line.quantity, 0) / 100;
+
+  function changeProduct(product, delta) {
+    setProductCart(current => {
+      const quantity = (current[product.id]?.quantity || 0) + delta;
+      if (delta > 0 && (quantity > 99 || product.sold_out || (!current[product.id] && Object.keys(current).length >= 40))) return current;
+      if (quantity <= 0) {
+        const { [product.id]: removed, ...remaining } = current;
+        return remaining;
+      }
+      return { ...current, [product.id]: { product, quantity } };
+    });
+  }
   const sauceEnabled = sauceSettings.is_enabled === true;
   const availableRecipes = sauceRecipes.filter(x => x.is_available !== false);
   const availableSauceIngredients = sauceIngredients.filter(x => x.is_available !== false);
@@ -398,7 +427,10 @@ function App() {
     if(next<0 || (delta>0 && (item.is_available===false || next>Number(item.max_spoons) || parts.reduce((n,p)=>n+Number(p.spoons),0)+delta>Number(sauceSettings.cup_capacity) || (!count&&parts.length>=Number(sauceSettings.max_ingredient_types)))))return;
     updateCup(c.key,{ingredients:[...parts.filter(p=>String(p.ingredient_id)!==String(item.id)),...(next>0?[{ingredient_id:item.id,spoons:next}]:[])]});
   }
-  const grandTotal = savedPrice + totalPrice + sauceTotal;
+  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal;
+  const invalidCart = (!hasBowls && !hasProducts) || !formatAllowed ||
+    (hasBowls && (invalidSpice || invalidSauces)) || cart.length > 40 ||
+    (cart.length > 0 && method === 'soup' && !soup) || (!cart.length && sauceCups.length > 0);
   function currentBowl() {
     return { cooking_method: method, ...(method === 'soup' ? {soup_name:soup} : {}), spice_level:effectiveSpice,
       items:cart.map(i=>({ingredient_id:i.ingredientId,weight_grams:i.grams})),
@@ -584,8 +616,7 @@ function App() {
   async function submitOrder() {
     if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
-    if (!pending && salesConfig?.weighted_sales !== true) return setNotice("ร้านยังไม่เปิดรับออเดอร์หม่าล่า");
-    if (!pending && (invalidSpice || invalidSauces || (!cart.length && !bowls.length) || cart.length>40 || (cart.length && method==='soup'&&!soup) || (!cart.length && sauceCups.length))) return;
+    if (!pending && invalidCart) return;
     submitLock.current=true; setSubmitting(true);
     try {
       const payload = pending || {
@@ -595,10 +626,18 @@ function App() {
         payment_method:paymentMethod,
         fulfillment_type:fulfillment,
         ...(paymentMethod==='cod'?{cod_payment_type:codType}:{}),
-        bowls:[...bowls.map(b=>b.payload),...(cart.length?[currentBowl()]:[])]
+        bowls:[...bowls.map(b=>b.payload),...(cart.length?[currentBowl()]:[])],
+        ...(hasProducts ? {products:productLines.map(({product,quantity})=>({product_id:product.id,quantity}))} : {})
       };
       sessionStorage.setItem('mala-v5-pending',JSON.stringify(payload)); setPending(payload);
-      const {data,error}=await db.functions.invoke('create-order-v5',{body:payload});
+      const endpoint = Object.hasOwn(payload, 'products') ? 'create-order-326' : 'create-order-v5';
+      const {data,error}=await db.functions.invoke(endpoint,{body:payload});
+      if (!error && data?.rejected) {
+        sessionStorage.removeItem('mala-v5-pending');
+        setPending(null);
+        return setNotice(data.message);
+      }
+      if (!error && data?.success) setProductCart({});
       if(error || !data?.success) throw new Error('ยังไม่ได้รับการยืนยัน กรุณาลองส่งคำขอเดิมอีกครั้ง');
       rememberOrder(data,data.tracking_token || payload.request_token);
       if(data.payment_method==='promptpay' && !data.waiting_for_acceptance && data.upload_token) {
@@ -655,7 +694,7 @@ function App() {
 
     const { data, error } = await db
       .from('orders')
-      .select('*,order_items(*),order_bowls(*)')
+      .select('*,order_items(*),order_bowls(*),order_product_items(id,product_name,quantity,unit_price)')
       .order('created_at', { ascending: false })
       .limit(100);
 
@@ -917,6 +956,7 @@ function App() {
               return <section key={h.id} className="panel" style={{marginTop:16}}>
                 <h3>{o.order_number}</h3><h2>{money(o.total_amount)} บาท</h2>
                 <p>{({cash:'ชำระเงินสดที่ร้าน',promptpay:'ชำระผ่าน QR Code',cod:o.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'})[o.payment_method]||o.payment_method} · {status==='cancelled' && o.payment_status==='pending'?'ไม่ต้องชำระเงิน':waiting?'ยังไม่เปิดรับชำระเงิน':payLabels[o.payment_status]||o.payment_status}</p>
+                {(o.products||[]).map(item=><div className="line" key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
                 {waiting && <p>กรุณารอร้านตอบรับก่อนชำระเงิน</p>}
                 {!waiting && o.accepted_at && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
                 {o.payment_method==='cod' && o.cod_payment_type==='promptpay' && (delivery?status==='arrived':status==='ready') && ['pending','rejected'].includes(o.payment_status) && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payCod(h,o.payment_status==='rejected')}>{o.payment_status==='rejected'?'ส่งสลิปใหม่':'ชำระผ่าน QR Code ปลายทาง'}</button>}
@@ -931,8 +971,26 @@ function App() {
         ) : page === 'shop' ? (
           <>
             {pending && !payment && <section className="panel"><p>มีคำขอเดิมที่ยังไม่ได้รับการยืนยัน กรุณาส่งซ้ำก่อนสั่งใหม่</p><button disabled={submitting} onClick={submitOrder}>ส่งคำขอเดิมอีกครั้ง</button></section>}
-            {salesConfig?.weighted_sales !== true && !payment && <section className="panel" role="status">{salesConfig ? 'ร้านปิดรับออเดอร์หม่าล่าชั่วคราว' : 'กำลังตรวจสอบการตั้งค่าร้าน'}</section>}
-            <fieldset disabled={salesConfig?.weighted_sales !== true || !!pending || submitting || !!payment} style={{border:0,padding:0,minWidth:0}}>
+            {!payment && !salesConfig?.weighted_sales && !productsEnabled && <section className="panel" role="status">{catalogError ? 'โหลดเมนูไม่สำเร็จ กำลังลองใหม่' : salesConfig ? 'ร้านปิดรับออเดอร์ชั่วคราว' : 'กำลังโหลดเมนู'}</section>}
+            <fieldset disabled={!!pending || submitting || !!payment} style={{border:0,padding:0,minWidth:0}}>
+            {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices">
+              <button aria-pressed={category==='all'} className={category==='all'?'active':''} onClick={()=>setCategory('all')}>ทั้งหมด</button>
+              {salesConfig?.weighted_sales && <button aria-pressed={category==='mala'} className={category==='mala'?'active':''} onClick={()=>setCategory('mala')}>หม่าล่าชั่งน้ำหนัก</button>}
+              {productsEnabled && [...salesConfig.categories, ...(catalog.some(p=>!p.category_id)?[{id:'uncategorized',name:'สินค้าอื่น ๆ'}]:[])].map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
+            </nav>}
+            {productsEnabled && category!=='mala' && <section>
+              <h2>สินค้าขายเป็นชิ้น</h2>
+              <div className="grid">
+                {catalog.filter(p=>category==='all'||(p.category_id||'uncategorized')===category).map(product=><article className="card" key={product.id}>
+                  {salesConfig.show_images && product.image_url && <img src={product.image_url} alt={product.name} loading="lazy"/>}
+                  <h3>{product.name}</h3>
+                  <p>{money(product.price)} บาท / {product.unit_name || 'ชิ้น'}</p>
+                  <button disabled={product.sold_out || (productCart[product.id]?.quantity || 0)>=99} onClick={()=>changeProduct(product,1)}>{product.sold_out?'สินค้าหมด':'+ เพิ่มใส่ตะกร้า'}</button>
+                </article>)}
+              </div>
+              {!catalog.some(p=>category==='all'||(p.category_id||'uncategorized')===category) && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
+            </section>}
+            {salesConfig?.weighted_sales && (category==='all'||category==='mala') && <>
             <h2>ถ้วยที่ {bowls.length+1} · เลือกวัตถุดิบ</h2>
             <p className="sub">
               เลือกจำนวนกรัม แล้วกดเพิ่มใส่ตะกร้า
@@ -1090,14 +1148,20 @@ function App() {
               </section>
             )}
 
+            </>}
             <section className="panel cart">
               <h2>
                 🛒 ตะกร้าสินค้า ({cartCount})
               </h2>
 
-              {!cart.length ? (
-                <p>ยังไม่มีสินค้าในตะกร้า</p>
-              ) : (
+              {!cartCount && <p>ยังไม่มีสินค้าในตะกร้า</p>}
+              {productLines.map(({product,quantity})=><div className="line" key={product.id}>
+                <span>{product.name} × {quantity} {product.unit_name || 'ชิ้น'}</span>
+                <b>{money(Number(product.price)*quantity)} บาท</b>
+                <div><button aria-label={'ลดจำนวน '+product.name} onClick={()=>changeProduct(product,-1)}>−</button>
+                  <button aria-label={'เพิ่มจำนวน '+product.name} disabled={product.sold_out||quantity>=99} onClick={()=>changeProduct(product,1)}>+</button></div>
+              </div>)}
+              {!!cart.length && (
                 <>
                   {cart.map(item => (
                     <div
@@ -1126,7 +1190,7 @@ function App() {
                   ))}
 
                   <button onClick={clearCart}>
-                    ล้างตะกร้า
+                    ล้างวัตถุดิบถ้วยนี้
                   </button>
                 </>
               )}
@@ -1139,6 +1203,7 @@ function App() {
                 </div>
               ))}
               {sauceEnabled && <div className="line"><span>รวมน้ำจิ้ม</span><b>{money(sauceTotal)} บาท</b></div>}
+              {hasBowls && <>
               <div className="line">
                 <span>น้ำซุป</span>
                 <b>{method==='dry'?'แบบแห้ง':soup || '-'}</b>
@@ -1153,6 +1218,7 @@ function App() {
                 <strong>น้ำหนักรวม</strong>
                 <strong>{savedWeight+totalWeight} กรัม</strong>
               </div>
+              </>}
 
               <div className="line">
                 <strong>ยอดชำระทั้งหมด (ประมาณการ)</strong>
@@ -1162,14 +1228,15 @@ function App() {
               </div>
 
               {bowls.map((b,i)=><div className="line" key={b.key}><span>ถ้วยที่ {i+1} · {b.weight} กรัม · {money(bowlPrices[i])} บาท</span><button onClick={()=>setBowls(old=>old.filter(x=>x.key!==b.key))}>ลบถ้วย</button></div>)}
-              <button disabled={invalidSpice || invalidSauces || !cart.length || cart.length>40 || bowls.length>=9 || (method==='soup'&&!soup)} onClick={addBowl}>+ เพิ่มถ้วยถัดไป</button>
+              {salesConfig?.weighted_sales && hasBowls && <button disabled={invalidSpice || invalidSauces || !cart.length || cart.length>40 || bowls.length>=9 || (method==='soup'&&!soup)} onClick={()=>{addBowl();setCategory('mala');}}>+ เพิ่มถ้วยถัดไป</button>}
+              {!formatAllowed && cartCount>0 && <p role="status">ร้านยังไม่เปิดขายในรูปแบบที่เลือก กรุณาปรับรายการในตะกร้า</p>}
               <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>{setFulfillment(v);if(v==='delivery'&&paymentMethod==='cash')setPaymentMethod('cod');}}>{l}</button>)}</div>
                <h3>เลือกวิธีชำระเงิน</h3>
               <div className="choices"><button disabled={fulfillment==='delivery'||!paymentChannels?.cash_enabled} className={paymentMethod==='cash'?'active':''} onClick={()=>setPaymentMethod('cash')}>ชำระเงินสดที่ร้าน</button><button disabled={!paymentChannels?.qr_enabled} className={paymentMethod==='promptpay'?'active':''} onClick={()=>setPaymentMethod('promptpay')}>ชำระผ่าน QR Code</button><button disabled={!paymentChannels?.cash_enabled&&!paymentChannels?.qr_enabled} className={paymentMethod==='cod'?'active':''} onClick={()=>setPaymentMethod('cod')}>ชำระเงินปลายทาง</button></div>
                {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!channelAllowed||invalidSpice||invalidSauces||(!cart.length&&!bowls.length)||cart.length>40||(!cart.length&&sauceCups.length>0)||(cart.length>0&&method==='soup'&&!soup)||submitting||!!pending}
+                disabled={!channelAllowed||invalidCart||submitting||!!pending}
                 onClick={submitOrder}
               >
                 {submitting
@@ -1178,7 +1245,7 @@ function App() {
               </button>
 
               <p className="sub">
-                ระบบทดสอบ ยังไม่เปิดรับเงินจริง
+                โปรดตรวจสอบยอดที่ร้านยืนยันก่อนชำระเงิน
               </p>
             </section>
             </fieldset>
@@ -1192,7 +1259,6 @@ function App() {
               {payment.payment_status==='pending' ? <>
                 <div style={{textAlign:'center',padding:'16px 0 8px'}}>
                   <h3 style={{margin:'0 0 12px'}}>ชำระผ่าน QR Code</h3>
-                  <div style={{color:'#666',fontSize:13,marginBottom:10}}>ระบบทดสอบ: ยังไม่ต้องโอนเงินจริง</div>
                   {qr && <img src={qr} alt="PromptPay QR" style={{width:420,height:'auto',maxWidth:'100%',display:'block',margin:'auto',borderRadius:8,border:'1px solid #ddd',boxSizing:'border-box',background:'#fff'}}/>}
                   {!qr && <p>กำลังเตรียม QR Code หากไม่แสดง กรุณาตรวจสอบสถานะออเดอร์</p>}
                   {qr && <p style={{margin:'8px 0'}}><a style={{color:'#666',fontSize:13,textDecoration:'underline'}} href={qr} download={`PromptPay-${payment.order_number}.png`}>บันทึกรูป QR Code</a></p>}
@@ -1353,6 +1419,7 @@ function App() {
                         <p>การรับอาหาร: {order.fulfillment_type==='delivery'?'จัดส่ง':'รับที่ร้าน'} {order.payment_method==='cod'?' · '+(order.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'):''}</p>
                         {(order.order_bowls||[]).slice().sort((a,b)=>a.bowl_number-b.bowl_number).map(b=><section className="panel" key={b.id}><b>ถ้วยที่ {b.bowl_number} · {b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</b>{b.bowl_note && <p>หมายเหตุถ้วย: {b.bowl_note}</p>}<p>น้ำหนัก {b.total_weight ?? "-"} กรัม · {money(b.total_amount)} บาท</p>{(order.order_items||[]).filter(i=>i.bowl_id===b.id).map(i=><p key={i.id}>{i.ingredient_name} · {i.weight_grams} กรัม · {money(i.price)} บาท</p>)}{(order.order_sauces||[]).filter(c=>c.bowl_id===b.id).map(c=><p key={c.id}>น้ำจิ้ม {c.cup_number}: {c.sauce_name} {Array.isArray(c.ingredients)?c.ingredients.map(p=>`${p.name||p.ingredient_name||'ส่วนผสม'} ${p.spoons} ช้อน`).join(', '):''} · {money(c.price)} บาท</p>)}</section>)}
                         <h3>รายการสินค้า</h3>
+                        {(order.order_product_items||[]).map(item=><div className="line" key={item.id}><span>{item.product_name} × {item.quantity}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
 
                         {(order.order_items || []).filter(i=>!(order.order_bowls||[]).some(b=>b.id===i.bowl_id)).map(
                           item => (
@@ -1729,12 +1796,12 @@ function FinancePanel({db}) {
  const modes=[['summary','สรุป'],['chart','กราฟกำไร–ขาดทุน'],['calendar','ปฏิทิน'],['ledger','รายรับ–รายจ่าย'],['product','กำไรรายสินค้า'],['expense','แยกค่าใช้จ่าย'],['target','เป้าหมาย / จุดคุ้มทุน'],['orders','กำไรรายออเดอร์'],['loss','แจ้งเตือนขาดทุน'],['dashboard','แดชบอร์ดผู้บริหาร']];
  useEffect(()=>{let alive=true;db.auth.getUser().then(({data})=>{if(!alive||!data?.user)return;const id=data.user.id;ID(id);try{const saved=localStorage.getItem('finance-view-'+id);if(modes.some(m=>m[0]===saved))V(saved);}catch{}});return()=>{alive=false;};},[]);
  function change(v){V(v);try{if(uid)localStorage.setItem('finance-view-'+uid,v);}catch{}}
- async function load(){if(start>end){X('วันที่เริ่มต้องไม่เกินวันที่สิ้นสุด');return;}B(true);X('');U(null);R([]);O([]);EX([]);C([]);try{const args={p_start:start,p_end:end};const results=await Promise.all(['shop_finance_summary','shop_finance_daily','shop_order_profit'].map(n=>db.rpc(n,args)));for(const r of results)if(r.error)throw r.error;U(results[0].data);R(results[1].data||[]);O(results[2].data||[]);const extra=await Promise.all([db.from('shop_expenses').select('*').gte('expense_date',start).lte('expense_date',end).limit(1000),db.from('expense_categories').select('*').limit(1000)]);if(extra.some(r=>r.error))X('โหลดรายละเอียดค่าใช้จ่ายไม่สำเร็จ');else{EX(extra[0].data||[]);C(extra[1].data||[]);if(extra[0].data.length>=1000)X('รายละเอียดค่าใช้จ่ายอาจไม่ครบ (จำกัด 1,000 รายการ)');}}catch(e){X(e.message);}finally{B(false);}}
+ async function load(){if(start>end){X('วันที่เริ่มต้องไม่เกินวันที่สิ้นสุด');return;}B(true);X('');U(null);R([]);O([]);EX([]);C([]);try{const args={p_start:start,p_end:end};const results=await Promise.all(['shop_finance_summary','shop_finance_daily','shop_order_profit_326'].map(n=>db.rpc(n,args)));for(const r of results)if(r.error)throw r.error;U(results[0].data);R(results[1].data||[]);O(results[2].data||[]);const extra=await Promise.all([db.from('shop_expenses').select('*').gte('expense_date',start).lte('expense_date',end).limit(1000),db.from('expense_categories').select('*').limit(1000)]);if(extra.some(r=>r.error))X('โหลดรายละเอียดค่าใช้จ่ายไม่สำเร็จ');else{EX(extra[0].data||[]);C(extra[1].data||[]);if(extra[0].data.length>=1000)X('รายละเอียดค่าใช้จ่ายอาจไม่ครบ (จำกัด 1,000 รายการ)');}}catch(e){X(e.message);}finally{B(false);}}
  const money=v=>v==null?'ไม่ทราบ':Number(v).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' บาท';
  const color=v=>v==null?'#b45309':Number(v)<0?'#dc2626':'#15803d';
  const card={padding:14,border:'1px solid #ddd',borderRadius:10};const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10};
  const daily=(items=rows)=><div style={{overflowX:'auto'}}><table style={{width:'100%'}}><thead><tr><th>วันที่</th><th>ยอดขาย</th><th>กำไรสุทธิ</th></tr></thead><tbody>{items.map(r=><tr key={r.report_date}><td>{r.report_date}</td><td>{money(r.sales)}</td><td style={{color:color(r.net_profit)}}>{money(r.net_profit)}</td></tr>)}</tbody></table></div>;
- const orderTable=(items=orders)=><div style={{overflowX:'auto'}}><table style={{width:'100%'}}><thead><tr><th>ออเดอร์</th><th>ยอดขาย</th><th>กำไรขั้นต้น</th></tr></thead><tbody>{items.map(r=><tr key={r.order_id}><td>{r.order_number}</td><td>{money(r.revenue)}</td><td style={{color:color(r.gross_profit)}}>{money(r.gross_profit)}</td></tr>)}</tbody></table></div>;
+ const orderTable=(items=orders)=><div style={{overflowX:'auto'}}><table style={{width:'100%'}}><thead><tr><th>ออเดอร์</th><th>ยอดขาย</th><th>ต้นทุนที่บันทึก</th><th>กำไรขั้นต้น</th></tr></thead><tbody>{items.map(r=><tr key={r.order_id}><td>{r.order_number}</td><td>{money(r.revenue)}</td><td>{money(r.recorded_cost)}</td><td style={{color:color(r.gross_profit??r.recorded_gross_profit)}}>{money(r.gross_profit??r.recorded_gross_profit)}{r.recorded_gross_profit!=null && <small> (ตามต้นทุนที่บันทึก)</small>}</td></tr>)}</tbody></table></div>;
  const max=Math.max(1,...rows.map(r=>Math.abs(Number(r.net_profit)||0)));
  const totals=Object.entries(expenses.reduce((a,r)=>{const n=cats.find(c=>c.id===r.category_id)?.name||'ไม่ระบุ';a[n]=(a[n]||0)+Number(r.amount);return a;},{}));
  const overview=summary&&<div style={grid}>{[['ยอดขาย',summary.sales],['ต้นทุนที่บันทึก',summary.recorded_cost],['ค่าใช้จ่าย',summary.expenses],['กำไรสุทธิ',summary.net_profit]].map(([n,v])=><div key={n} style={card}>{n}<h3 style={{color:n==='กำไรสุทธิ'?color(v):undefined}}>{money(v)}</h3></div>)}</div>;
