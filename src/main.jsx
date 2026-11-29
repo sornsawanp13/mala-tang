@@ -3,11 +3,17 @@ import FinancePanel from './FinancePanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient } from '@supabase/supabase-js';
+import { TEST_SUPABASE_PUBLISHABLE_KEY, TEST_SUPABASE_URL } from './testBackend';
 import './style.css';
 import QRCode from 'qrcode';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const isTestEnvironment = import.meta.env.CF_PAGES_BRANCH === 'test-order-system';
+const supabaseUrl = isTestEnvironment
+  ? TEST_SUPABASE_URL
+  : import.meta.env.VITE_SUPABASE_URL;
+const supabaseKey = isTestEnvironment
+  ? TEST_SUPABASE_PUBLISHABLE_KEY
+  : import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 const db = supabaseUrl && supabaseKey
   ? createClient(supabaseUrl, supabaseKey)
@@ -74,6 +80,7 @@ function App() {
   const [customerDetails,setCustomerDetails]=useState({name:'',phone:'',address:'',note:'',latitude:null,longitude:null});
   const [gpsBusy,setGpsBusy]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState({fee:0,chat:false,reviews:false,proofRequired:false});
+  const [deliveryQuote,setDeliveryQuote]=useState({serviceable:true,fee:0});
   useEffect(()=>{
     if(!db)return;
     db.from('shop_settings').select('delivery_fee,chat_enabled,reviews_enabled,require_delivery_proof').eq('id',1).maybeSingle()
@@ -83,7 +90,19 @@ function App() {
     if(!navigator.geolocation)return setNotice('อุปกรณ์นี้ไม่รองรับการระบุตำแหน่ง GPS');
     setGpsBusy(true);
     navigator.geolocation.getCurrentPosition(
-      ({coords})=>{setCustomerDetails(old=>({...old,latitude:coords.latitude,longitude:coords.longitude}));setGpsBusy(false);},
+      async ({coords})=>{
+        setCustomerDetails(old=>({...old,latitude:coords.latitude,longitude:coords.longitude}));
+        setGpsBusy(true);
+        try {
+          const {data,error}=await db.rpc('read_delivery_zone_quote',{p_latitude:coords.latitude,p_longitude:coords.longitude});
+          if(error)throw error;
+          setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0});
+          if(data?.serviceable!==true)setNotice('ตำแหน่งนี้อยู่นอกพื้นที่จัดส่งของร้าน');
+        } catch(e) {
+          setDeliveryQuote({serviceable:false,fee:0});
+          setNotice('ตรวจสอบพื้นที่จัดส่งไม่ได้: '+e.message);
+        } finally {setGpsBusy(false);}
+      },
       ()=>{setNotice('รับพิกัดไม่ได้ กรุณาอนุญาตตำแหน่ง GPS แล้วลองใหม่');setGpsBusy(false);},
       {enableHighAccuracy:true,timeout:15000,maximumAge:0}
     );
@@ -484,7 +503,7 @@ function App() {
     if(next<0 || (delta>0 && (item.is_available===false || next>Number(item.max_spoons) || parts.reduce((n,p)=>n+Number(p.spoons),0)+delta>Number(sauceSettings.cup_capacity) || (!count&&parts.length>=Number(sauceSettings.max_ingredient_types)))))return;
     updateCup(c.key,{ingredients:[...parts.filter(p=>String(p.ingredient_id)!==String(item.id)),...(next>0?[{ingredient_id:item.id,spoons:next}]:[])]});
   }
-  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal;
+  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?deliveryQuote.fee:0);
   const invalidCart = (!hasBowls && !hasProducts) || !formatAllowed ||
     (hasBowls && (invalidSpice || invalidSauces)) || cart.length > 40 ||
     (cart.length > 0 && method === 'soup' && !soup) || (!cart.length && sauceCups.length > 0);
@@ -987,6 +1006,7 @@ function App() {
   return (
     <>
       <header>
+        {isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
         <nav>
           <b>麻辣烫 · MALA TANG</b>
 
@@ -1355,7 +1375,8 @@ function App() {
                   <button type="button" disabled={gpsBusy} onClick={captureDeliveryLocation}>{gpsBusy?'กำลังอ่าน GPS…':'ระบุตำแหน่ง GPS'}</button>
                   {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
                   {customerDetails.latitude==null&&<p role="status">ต้องระบุตำแหน่ง GPS สำหรับออเดอร์จัดส่ง</p>}
-                  <p>ค่าจัดส่งตามที่ร้านกำหนด {money(deliverySettings.fee)} บาท</p>
+                  <p>ค่าจัดส่ง {money(deliveryQuote.fee||deliverySettings.fee)} บาท</p>
+                  {customerDetails.latitude!=null&&!deliveryQuote.serviceable&&<p role="alert">ที่อยู่นี้อยู่นอกพื้นที่จัดส่ง</p>}
                 </>}
               </section>
                <h3>เลือกวิธีชำระเงิน</h3>
@@ -1363,7 +1384,7 @@ function App() {
                {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(!customerDetails.address.trim()||customerDetails.latitude==null))}
+                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
                 onClick={submitOrder}
               >
                 {submitting
@@ -1502,7 +1523,7 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>
                   {owner&&<><button style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['store-settings','ตั้งค่าร้าน'],['reviews','รีวิว']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   <button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
@@ -1511,7 +1532,7 @@ function App() {
                   </button>
                 </div>
 
-                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -2152,6 +2173,141 @@ function OrderInteractions({db,history,order,chatEnabled,reviewsEnabled}){
  async function send(){if(busy||!message.trim())return;setBusy(true);setNotice('');try{const {data,error}=await db.rpc('send_customer_chat_message',{p_order_id:history.id,p_tracking_token:history.token,p_message:message.trim()});if(error||data!==true)throw error||new Error('ส่งข้อความไม่สำเร็จ');setMessage('');const result=await db.rpc('list_customer_chat_messages',{p_order_id:history.id,p_tracking_token:history.token});if(!result.error)setMessages(Array.isArray(result.data)?result.data:[]);}catch(e){setNotice(e.message);}finally{setBusy(false);}}
  async function submitReview(){if(busy)return;setBusy(true);setNotice('');try{const {data,error}=await db.rpc('submit_order_review',{p_order_id:history.id,p_tracking_token:history.token,p_rating:rating,p_comment:comment});if(error||data!==true)throw error||new Error('ส่งรีวิวไม่สำเร็จ');setNotice('ส่งรีวิวแล้ว ขอบคุณค่ะ');}catch(e){setNotice(e.message);}finally{setBusy(false);}}
  return <section className="order-interactions">{chatEnabled&&<details><summary>แชทกับร้าน</summary><div className="order-chat-messages">{messages.map(item=><p className={'chat-'+item.sender_type} key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'คุณ'}</b> {item.message}</p>)}{!messages.length&&<p>เริ่มส่งข้อความถึงร้าน</p>}</div><label>ข้อความ<textarea maxLength={1000} value={message} onChange={e=>setMessage(e.target.value)}/></label><button type="button" disabled={busy||!message.trim()} onClick={send}>ส่งข้อความ</button></details>}{reviewsEnabled&&completed&&<details><summary>รีวิวออเดอร์</summary><label>คะแนนร้านและอาหาร<select value={rating} onChange={e=>setRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>{order.fulfillment_type==='delivery'&&<p>คะแนนนี้จะรวมถึงพนักงานจัดส่งที่ได้รับมอบหมาย</p>}<label>ข้อความรีวิว<textarea maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/></label><button type="button" disabled={busy} onClick={submitReview}>ส่งรีวิว</button></details>}<p role="status">{notice}</p></section>;
+}
+
+const promotionKinds=[
+ ['percent','ลดเปอร์เซ็นต์'],['fixed','ลดจำนวนเงิน'],['minimum_amount','ซื้อครบยอด'],['minimum_weight','ซื้อครบตามน้ำหนัก'],
+ ['buy_x_get_y','ซื้อ X แถม Y'],['bundle','ชุดราคาพิเศษ'],['product','ลดเฉพาะสินค้า'],['category','ลดเฉพาะหมวดหมู่'],
+ ['schedule','ตามวันและเวลา'],['delivery','ลดค่าจัดส่ง / ส่งฟรี']
+];
+
+function PromotionManagementPanel({db}){
+ const blank={code:'',name:'',promotion_type:'percent',discount_type:'percent',discount_value:'',
+   minimum_amount:'0',minimum_weight_grams:'0',maximum_discount:'',channel_scope:'both',
+   coupon_required:true,stackable:false,usage_limit:'',usage_limit_per_customer:'',
+   starts_at:'',ends_at:'',buy_quantity:'',reward_quantity:'',reward_product_id:'',
+   bundle_price:'',target_product_ids:'',target_category_ids:'',weekdays:[],
+   daily_start:'',daily_end:'',delivery_discount:'',delivery_free:false,is_active:false};
+ const [form,setForm]=useState(blank),[rows,setRows]=useState([]),[history,setHistory]=useState([]);
+ const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const set=(key,value)=>setForm(old=>({...old,[key]:value}));
+ async function load(){
+   const [promos,audit]=await Promise.all([
+     db.from('promotions').select('*').order('starts_at',{ascending:false}),
+     db.from('promotion_change_history').select('*').order('changed_at',{ascending:false}).limit(30)
+   ]);
+   if(promos.error)throw promos.error;
+   setRows(promos.data||[]);
+   if(!audit.error)setHistory(audit.data||[]);
+ }
+ useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
+ function asInput(value){if(!value)return '';return String(value).slice(0,16);}
+ function edit(row){
+   setForm({...blank,...row,
+     starts_at:asInput(row.starts_at),ends_at:asInput(row.ends_at),
+     maximum_discount:row.maximum_discount??'',usage_limit:row.usage_limit??'',
+     usage_limit_per_customer:row.usage_limit_per_customer??'',
+     discount_value:String(row.discount_value??''),minimum_amount:String(row.minimum_amount??0),
+     minimum_weight_grams:String(row.minimum_weight_grams??0),buy_quantity:row.buy_quantity??'',
+     reward_quantity:row.reward_quantity??'',bundle_price:row.bundle_price??'',
+     delivery_discount:row.delivery_discount??'',target_product_ids:(row.target_product_ids||[]).join(','),
+     target_category_ids:(row.target_category_ids||[]).join(',')});
+ }
+ function numberOrNull(value){return value===''?null:Number(value);}
+ function ids(value){return value.split(',').map(x=>x.trim()).filter(Boolean);}
+ async function save(event){
+   event.preventDefault();if(busy)return;setBusy(true);setMessage('');
+   try{
+     if(!form.name.trim()||!form.code.trim()||!Number.isFinite(Number(form.discount_value))||Number(form.discount_value)<0)throw Error('กรอกชื่อ รหัส และมูลค่าส่วนลดให้ถูกต้อง');
+     const row={
+       code:form.code.trim().toUpperCase(),name:form.name.trim(),promotion_type:form.promotion_type,
+       discount_type:form.discount_type,discount_value:Number(form.discount_value),
+       minimum_amount:Number(form.minimum_amount||0),minimum_weight_grams:Number(form.minimum_weight_grams||0),
+       maximum_discount:numberOrNull(form.maximum_discount),channel_scope:form.channel_scope,
+       coupon_required:form.coupon_required,stackable:form.stackable,is_active:form.is_active,
+       usage_limit:numberOrNull(form.usage_limit),usage_limit_per_customer:numberOrNull(form.usage_limit_per_customer),
+       starts_at:form.starts_at?new Date(form.starts_at).toISOString():null,
+       ends_at:form.ends_at?new Date(form.ends_at).toISOString():null,
+       buy_quantity:numberOrNull(form.buy_quantity),reward_quantity:numberOrNull(form.reward_quantity),
+       reward_product_id:form.reward_product_id||null,bundle_price:numberOrNull(form.bundle_price),
+       target_product_ids:ids(form.target_product_ids),target_category_ids:ids(form.target_category_ids),
+       weekdays:form.weekdays,daily_start:form.daily_start||null,daily_end:form.daily_end||null,
+       delivery_discount:numberOrNull(form.delivery_discount),delivery_free:form.delivery_free
+     };
+     const result=form.id
+       ?await db.from('promotions').update(row).eq('id',form.id).select('id').single()
+       :await db.from('promotions').insert(row).select('id').single();
+     if(result.error)throw result.error;
+     setForm(blank);await load();setMessage('โปรโมชั่นบันทึกแล้ว พร้อมประวัติการแก้ไข');
+   }catch(e){setMessage(e.message||'บันทึกไม่สำเร็จ');}finally{setBusy(false);}
+ }
+ async function toggle(row){setBusy(true);try{const {error}=await db.from('promotions').update({is_active:!row.is_active}).eq('id',row.id);if(error)throw error;await load();setMessage('อัปเดตสถานะและบันทึกประวัติแล้ว');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
+ const field={display:'grid',gap:5};
+ const input={width:'100%',boxSizing:'border-box',padding:9,border:'1px solid #dbcac3',borderRadius:8};
+ return <section className="panel"><h2>โปรโมชั่นและคูปอง</h2><p>ตั้งค่ารหัส ช่วงเวลา ช่องทาง จำนวนสิทธิ์ และเงื่อนไขของโปรโมชั่นได้ ร้านต้องระบุค่าจริงก่อนเปิดใช้</p>
+  <form onSubmit={save} style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,230px),1fr))',gap:12,padding:16,border:'1px solid #eadbd5',borderRadius:12}}>
+   <label style={field}>ชื่อโปรโมชั่น<input style={input} maxLength={120} required value={form.name} onChange={e=>set('name',e.target.value)}/></label>
+   <label style={field}>รหัสคูปอง<input style={input} maxLength={40} required value={form.code} onChange={e=>set('code',e.target.value.toUpperCase())}/></label>
+   <button type="button" onClick={()=>set('code',crypto.randomUUID().replaceAll('-','').slice(0,10).toUpperCase())}>สุ่มรหัส</button>
+   <label style={field}>รูปแบบ<select style={input} value={form.promotion_type} onChange={e=>set('promotion_type',e.target.value)}>{promotionKinds.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+   <label style={field}>วิธีคำนวณส่วนลด<select style={input} value={form.discount_type} onChange={e=>set('discount_type',e.target.value)}><option value="percent">เปอร์เซ็นต์</option><option value="fixed">จำนวนเงิน</option></select></label>
+   <label style={field}>มูลค่า / เปอร์เซ็นต์<input style={input} type="number" min="0" step="0.01" required value={form.discount_value} onChange={e=>set('discount_value',e.target.value)}/></label>
+   <label style={field}>ยอดขั้นต่ำ<input style={input} type="number" min="0" step="0.01" value={form.minimum_amount} onChange={e=>set('minimum_amount',e.target.value)}/></label>
+   <label style={field}>น้ำหนักขั้นต่ำ (กรัม)<input style={input} type="number" min="0" step="1" value={form.minimum_weight_grams} onChange={e=>set('minimum_weight_grams',e.target.value)}/></label>
+   <label style={field}>ส่วนลดสูงสุด<input style={input} type="number" min="0" step="0.01" value={form.maximum_discount} onChange={e=>set('maximum_discount',e.target.value)}/></label>
+   <label style={field}>ช่องทาง<select style={input} value={form.channel_scope} onChange={e=>set('channel_scope',e.target.value)}><option value="online">ออนไลน์</option><option value="pos">POS</option><option value="both">ทั้งสองช่องทาง</option></select></label>
+   <label style={field}>เริ่มใช้<input style={input} type="datetime-local" value={form.starts_at} onChange={e=>set('starts_at',e.target.value)}/></label>
+   <label style={field}>หมดอายุ<input style={input} type="datetime-local" value={form.ends_at} onChange={e=>set('ends_at',e.target.value)}/></label>
+   <label style={field}>สิทธิ์รวม<input style={input} type="number" min="1" value={form.usage_limit} onChange={e=>set('usage_limit',e.target.value)}/></label>
+   <label style={field}>สิทธิ์ต่อคน<input style={input} type="number" min="1" value={form.usage_limit_per_customer} onChange={e=>set('usage_limit_per_customer',e.target.value)}/></label>
+   <label style={field}>ซื้อ X<input style={input} type="number" min="1" value={form.buy_quantity} onChange={e=>set('buy_quantity',e.target.value)}/></label>
+   <label style={field}>รับฟรี Y<input style={input} type="number" min="1" value={form.reward_quantity} onChange={e=>set('reward_quantity',e.target.value)}/></label>
+   <label style={field}>รหัสสินค้าแถม<input style={input} value={form.reward_product_id} onChange={e=>set('reward_product_id',e.target.value)}/></label>
+   <label style={field}>ราคาชุด<input style={input} type="number" min="0" step="0.01" value={form.bundle_price} onChange={e=>set('bundle_price',e.target.value)}/></label>
+   <label style={field}>รหัสสินค้าที่ร่วมรายการ (คั่นด้วย ,)<input style={input} value={form.target_product_ids} onChange={e=>set('target_product_ids',e.target.value)}/></label>
+   <label style={field}>รหัสหมวดหมู่ที่ร่วมรายการ<input style={input} value={form.target_category_ids} onChange={e=>set('target_category_ids',e.target.value)}/></label>
+   <label style={field}>วันที่ใช้ได้<select multiple style={{...input,minHeight:100}} value={form.weekdays.map(String)} onChange={e=>set('weekdays',[...e.target.selectedOptions].map(x=>Number(x.value)))}>{[['0','อาทิตย์'],['1','จันทร์'],['2','อังคาร'],['3','พุธ'],['4','พฤหัสบดี'],['5','ศุกร์'],['6','เสาร์']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+   <label style={field}>เวลาเริ่ม<input style={input} type="time" value={form.daily_start||''} onChange={e=>set('daily_start',e.target.value)}/></label>
+   <label style={field}>เวลาสิ้นสุด<input style={input} type="time" value={form.daily_end||''} onChange={e=>set('daily_end',e.target.value)}/></label>
+   <label style={field}>ลดค่าจัดส่ง<input style={input} type="number" min="0" step="0.01" value={form.delivery_discount} onChange={e=>set('delivery_discount',e.target.value)}/></label>
+   {[["coupon_required",'ต้องกรอกรหัสคูปอง'],['delivery_free','จัดส่งฟรี'],['stackable','ใช้ร่วมโปรโมชั่นอื่นได้'],['is_active','เปิดใช้']].map(([key,label])=><label key={key} style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={form[key]===true} onChange={e=>set(key,e.target.checked)}/>{label}</label>)}
+   <button className="primary" disabled={busy}>{busy?'กำลังบันทึก…':form.id?'บันทึกการแก้ไข':'สร้างโปรโมชั่น'}</button>
+   {form.id&&<button type="button" disabled={busy} onClick={()=>setForm(blank)}>ยกเลิกแก้ไข</button>}
+  </form>
+  <p role="status">{message}</p><h3>รายการโปรโมชั่น</h3>{rows.map(row=><article key={row.id} className="panel"><b>{row.name}</b> · {row.code} · {promotionKinds.find(([kind])=>kind===row.promotion_type)?.[1]||row.promotion_type} · {row.channel_scope}<p>{row.is_active?'เปิดใช้':'ปิดอยู่'} · ใช้ไป {history.filter(h=>h.promotion_id===row.id&&h.action==='update').length} ครั้งในประวัติแก้ไข</p><button type="button" onClick={()=>edit(row)}>แก้ไข</button><button type="button" disabled={busy} onClick={()=>toggle(row)}>{row.is_active?'ปิดโปรโมชั่น':'เปิดโปรโมชั่น'}</button></article>)}
+  <details><summary>ประวัติการเปลี่ยนแปลง {history.length} รายการล่าสุด</summary>{history.map(item=><p key={item.id}>{new Date(item.changed_at).toLocaleString('th-TH')} · {item.action} · {item.promotion_id}</p>)}</details>
+ </section>;
+}
+
+function DeliveryZonesPanel({db}){
+ const empty={name:'',delivery_fee:'',boundary:'',is_active:false};
+ const [zones,setZones]=useState([]),[form,setForm]=useState(empty),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ async function load(){const {data,error}=await db.from('delivery_service_zones').select('*').order('created_at');if(error)throw error;setZones(data||[]);}
+ useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
+ async function save(event){
+   event.preventDefault();if(busy)return;setBusy(true);setMessage('');
+   try{
+     const boundary=JSON.parse(form.boundary);
+     if(!Array.isArray(boundary)||boundary.length<3||boundary.length>500||boundary.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite)||Math.abs(p[0])>90||Math.abs(p[1])>180))throw Error('เขตพื้นที่ต้องเป็นพิกัด [ละติจูด, ลองจิจูด] อย่างน้อย 3 จุด');
+     if(!form.name.trim()||form.delivery_fee===''||Number(form.delivery_fee)<0)throw Error('กรอกชื่อพื้นที่และค่าจัดส่ง');
+     const {error}=await db.from('delivery_service_zones').insert({name:form.name.trim(),boundary,delivery_fee:Number(form.delivery_fee),is_active:form.is_active});
+     if(error)throw error;setForm(empty);await load();setMessage('บันทึกพื้นที่จัดส่งแล้ว');
+   }catch(e){setMessage(e.message||'บันทึกไม่สำเร็จ');}finally{setBusy(false);}
+ }
+ async function update(id,values){const {error}=await db.from('delivery_service_zones').update(values).eq('id',id);if(error)setMessage(error.message);else await load();}
+ async function remove(id){if(!window.confirm('ลบพื้นที่จัดส่งนี้หรือไม่?'))return;const {error}=await db.from('delivery_service_zones').delete().eq('id',id);if(error)setMessage(error.message);else await load();}
+ const field={display:'grid',gap:6};
+ const input={width:'100%',boxSizing:'border-box',padding:10,border:'1px solid #dbcac3',borderRadius:8};
+ return <section className="panel"><h2>พื้นที่และค่าจัดส่ง</h2><p>กำหนดรูปหลายเหลี่ยม GPS ด้วย JSON อาร์เรย์ของจุด [ละติจูด, ลองจิจูด] เมื่อเปิดใช้พื้นที่อย่างน้อยหนึ่งเขต ระบบจะปฏิเสธพิกัดนอกพื้นที่</p>
+  <form onSubmit={save} style={{display:'grid',gap:12,maxWidth:760}}>
+   <label style={field}>ชื่อพื้นที่<input style={input} required value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/></label>
+   <label style={field}>ค่าจัดส่ง<input style={input} type="number" min="0" step="0.01" required value={form.delivery_fee} onChange={e=>setForm(f=>({...f,delivery_fee:e.target.value}))}/></label>
+   <label style={field}>พิกัดขอบเขต (JSON)<textarea style={input} rows="5" required placeholder='[[13.75,100.49],[13.76,100.50],[13.74,100.52]]' value={form.boundary} onChange={e=>setForm(f=>({...f,boundary:e.target.value}))}/></label>
+   <label><input type="checkbox" checked={form.is_active} onChange={e=>setForm(f=>({...f,is_active:e.target.checked}))}/> เปิดใช้งานพื้นที่นี้</label>
+   <button className="primary" disabled={busy}>{busy?'กำลังบันทึก…':'เพิ่มพื้นที่จัดส่ง'}</button>
+  </form><p role="status">{message}</p>
+  {zones.map(zone=><article key={zone.id} className="panel"><h3>{zone.name}</h3><p>{Number(zone.delivery_fee).toFixed(2)} บาท · {zone.is_active?'เปิด':'ปิด'}</p><button type="button" onClick={()=>update(zone.id,{is_active:!zone.is_active})}>{zone.is_active?'ปิดพื้นที่':'เปิดพื้นที่'}</button><button type="button" onClick={()=>remove(zone.id)}>ลบพื้นที่</button><details><summary>ขอบเขต GPS</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(zone.boundary)}</pre></details></article>)}
+ </section>;
 }
 
 function StoreSettingsPanel({db}){
