@@ -191,6 +191,7 @@ function App() {
   const [rejectForm,setRejectForm]=useState(null);
   const orderLock = React.useRef(false);
   const owner = adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'owner';
+  const canPos = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.collect_pos_payments) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
   const canManage = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.manage_orders) === 'true');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -1302,7 +1303,8 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>
                   {owner&&<><button style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['pos','POS ทดลอง']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   <button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
                     onClick={() => { setAdminTab('sauces'); loadSauces(); }}>
@@ -1310,7 +1312,7 @@ function App() {
                   </button>
                 </div>
 
-                {owner && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel db={db}/> : owner && adminTab === 'inventory' ? <InventoryPanel db={db}/> : adminTab === 'orders' ? (
+                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel db={db}/> : owner && adminTab === 'inventory' ? <InventoryPanel db={db}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -1817,7 +1819,7 @@ function PosPreview({db,userId,cashierName}) {
  async function posAction(action,args){if(posBusy)return;setPosBusy(true);setPosMsg('');try{const {data,error}=await db.rpc(action,args);if(error)throw error;if(!data)throw Error('ไม่สำเร็จ กรุณาตรวจสอบสถานะ');setPosMsg('บันทึกสำเร็จ');setShiftCash('');setReceived('');await refreshShift();}catch(e){setPosMsg(e.message);}finally{setPosBusy(false);}}
  const cashSales=receipts.filter(r=>r.method==='cash').reduce((n,r)=>n+Number(r.amount),0), qrSales=receipts.filter(r=>r.method==='promptpay').reduce((n,r)=>n+Number(r.amount),0);
 
- useEffect(()=>{let alive=true;let busy=false;async function load(){if(busy)return;busy=true;try{const {data,error}=await db.from('orders').select('id,order_number,total_amount,payment_method,payment_status,order_status,accepted_at,acceptance_required,promptpay_snapshot,order_items(ingredient_name,weight_grams,price,bowl_id),order_bowls(id,bowl_number,cooking_method,soup_name,spice_level,bowl_note,total_weight,total_amount),order_sauces(bowl_id,sauce_name,ingredients,price),order_product_items(product_name,quantity,unit_price)').eq('fulfillment_type','pickup').order('created_at',{ascending:false}).limit(100);if(error)throw error;if(alive){setOnline(data||[]);setOnlineError('');}}catch(e){if(alive){setOnline([]);setOnlineError(e.message);}}finally{busy=false;}}load();const timer=setInterval(load,5000);return()=>{alive=false;clearInterval(timer);};},[db]);
+ useEffect(()=>{let alive=true;let busy=false;async function load(){if(busy)return;busy=true;try{const {data,error}=await db.rpc('pos_list_pickup_orders');if(error)throw error;if(alive){setOnline(data||[]);setOnlineError('');}}catch(e){if(alive){setOnline([]);setOnlineError(e.message);}}finally{busy=false;}}load();const timer=setInterval(load,5000);return()=>{alive=false;clearInterval(timer);};},[db]);
  const eligible=o=>o&&(!o.acceptance_required||o.accepted_at)&&!['cancelled','completed'].includes(o.order_status)&&['pending','reviewing','paid'].includes(o.payment_status);
  const activeOrder=eligible(selected)?selected:null;
  const qrKey=activeOrder?.payment_method==='promptpay'&&activeOrder.payment_status==='pending'?String(activeOrder.promptpay_snapshot||'')+'|'+activeOrder.total_amount:'';
