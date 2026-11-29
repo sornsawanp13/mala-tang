@@ -38,6 +38,9 @@ DECLARE
   v_line record;
   v_result jsonb;
   v_product_total numeric := 0;
+  v_delivery_fee numeric := 0;
+  v_latitude double precision;
+  v_longitude double precision;
 BEGIN
   IF v_key IS NULL OR v_token IS NULL OR v_token !~ '^[a-f0-9]{64}$' THEN
     RAISE EXCEPTION 'Invalid request credentials';
@@ -69,6 +72,29 @@ BEGIN
     END IF;
 
     SELECT * INTO STRICT v_config FROM public.sales_configuration WHERE id = 1 FOR SHARE;
+    IF v_fulfillment = 'delivery' THEN
+      SELECT delivery_fee
+        INTO v_delivery_fee
+        FROM public.shop_settings WHERE id = 1 FOR SHARE;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ร้านยังไม่ได้ตั้งค่าการจัดส่ง';
+      END IF;
+      v_delivery_fee := coalesce(v_delivery_fee, 0);
+      IF nullif(btrim(p_payload->>'delivery_address'), '') IS NULL
+         OR length(p_payload->>'delivery_address') > 500
+         OR length(coalesce(p_payload->>'delivery_note','')) > 500 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุที่อยู่จัดส่ง';
+      END IF;
+      IF coalesce(p_payload->>'delivery_latitude','') !~ '^-?[0-9]+(\.[0-9]+)?$'
+         OR coalesce(p_payload->>'delivery_longitude','') !~ '^-?[0-9]+(\.[0-9]+)?$' THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุตำแหน่ง GPS';
+      END IF;
+      v_latitude := (p_payload->>'delivery_latitude')::double precision;
+      v_longitude := (p_payload->>'delivery_longitude')::double precision;
+      IF v_latitude NOT BETWEEN -90 AND 90 OR v_longitude NOT BETWEEN -180 AND 180 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'พิกัด GPS ไม่ถูกต้อง';
+      END IF;
+    END IF;
     IF (jsonb_array_length(v_bowls) > 0 AND NOT v_config.weighted_sales)
       OR (jsonb_array_length(v_products) > 0 AND (
         NOT v_config.product_sales OR
@@ -135,11 +161,18 @@ BEGIN
         v_product_total := v_product_total + v_product.price * v_line.quantity;
       END LOOP;
 
-      IF (v_result->>'total_amount')::numeric + v_product_total > 100000 THEN
+      IF (v_result->>'total_amount')::numeric + v_product_total + v_delivery_fee > 100000 THEN
         RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ยอดออเดอร์เกินวงเงินต่อรายการ';
       END IF;
       UPDATE public.orders
-      SET total_amount = total_amount + v_product_total, tracking_token_hash = v_token_hash
+      SET total_amount = total_amount + v_product_total + v_delivery_fee,
+          tracking_token_hash = v_token_hash,
+          customer_name = coalesce(nullif(btrim(p_payload->>'customer_name'), ''), customer_name),
+          customer_phone = coalesce(nullif(btrim(p_payload->>'customer_phone'), ''), customer_phone),
+          delivery_address = CASE WHEN v_fulfillment = 'delivery' THEN btrim(p_payload->>'delivery_address') ELSE NULL END,
+          delivery_note = CASE WHEN v_fulfillment = 'delivery' THEN nullif(btrim(p_payload->>'delivery_note'), '') ELSE NULL END,
+          delivery_latitude = CASE WHEN v_fulfillment = 'delivery' THEN v_latitude ELSE NULL END,
+          delivery_longitude = CASE WHEN v_fulfillment = 'delivery' THEN v_longitude ELSE NULL END
       WHERE id = (v_result->>'order_id')::uuid RETURNING * INTO STRICT v_order;
 
       -- Existing triggers reserve all order items and capture their costs together.
