@@ -78,6 +78,7 @@ function App() {
   const [fulfillment,setFulfillment]=useState('pickup');
   const [codType,setCodType]=useState('cash');
   const [customerDetails,setCustomerDetails]=useState({name:'',phone:'',address:'',note:'',latitude:null,longitude:null});
+  const [manualGps,setManualGps]=useState({latitude:'',longitude:''});
   const [gpsBusy,setGpsBusy]=useState(false);
   const [deliverySettings,setDeliverySettings]=useState({fee:0,chat:false,reviews:false,proofRequired:false});
   const [deliveryQuote,setDeliveryQuote]=useState({serviceable:true,fee:0});
@@ -86,23 +87,25 @@ function App() {
     db.from('shop_settings').select('delivery_fee,chat_enabled,reviews_enabled,require_delivery_proof').eq('id',1).maybeSingle()
       .then(({data})=>{if(data)setDeliverySettings({fee:Number(data.delivery_fee)||0,chat:data.chat_enabled===true,reviews:data.reviews_enabled===true,proofRequired:data.require_delivery_proof===true});});
   },[]);
+  async function verifyDeliveryCoordinates(latitudeValue,longitudeValue){
+    const latitude=Number(latitudeValue),longitude=Number(longitudeValue);
+    if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude < -90||latitude > 90||longitude < -180||longitude > 180)return setNotice('ตรวจสอบละติจูดและลองจิจูดให้ถูกต้อง');
+    setGpsBusy(true);
+    try{
+      const {data,error}=await db.rpc('read_delivery_zone_quote',{p_latitude:latitude,p_longitude:longitude});
+      if(error)throw error;
+      setCustomerDetails(old=>({...old,latitude,longitude}));
+      setManualGps({latitude:String(latitude),longitude:String(longitude)});
+      setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0});
+      setNotice(data?.serviceable===true?'ตรวจพิกัดและพื้นที่จัดส่งแล้ว':'พิกัดอยู่นอกพื้นที่จัดส่งของร้าน');
+    }catch(e){setDeliveryQuote({serviceable:false,fee:0});setNotice('ตรวจสอบพื้นที่จัดส่งไม่ได้: '+e.message);}
+    finally{setGpsBusy(false);}
+  }
   function captureDeliveryLocation(){
     if(!navigator.geolocation)return setNotice('อุปกรณ์นี้ไม่รองรับการระบุตำแหน่ง GPS');
     setGpsBusy(true);
     navigator.geolocation.getCurrentPosition(
-      async ({coords})=>{
-        setCustomerDetails(old=>({...old,latitude:coords.latitude,longitude:coords.longitude}));
-        setGpsBusy(true);
-        try {
-          const {data,error}=await db.rpc('read_delivery_zone_quote',{p_latitude:coords.latitude,p_longitude:coords.longitude});
-          if(error)throw error;
-          setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0});
-          if(data?.serviceable!==true)setNotice('ตำแหน่งนี้อยู่นอกพื้นที่จัดส่งของร้าน');
-        } catch(e) {
-          setDeliveryQuote({serviceable:false,fee:0});
-          setNotice('ตรวจสอบพื้นที่จัดส่งไม่ได้: '+e.message);
-        } finally {setGpsBusy(false);}
-      },
+      ({coords})=>{setManualGps({latitude:String(coords.latitude),longitude:String(coords.longitude)});verifyDeliveryCoordinates(coords.latitude,coords.longitude);},
       ()=>{setNotice('รับพิกัดไม่ได้ กรุณาอนุญาตตำแหน่ง GPS แล้วลองใหม่');setGpsBusy(false);},
       {enableHighAccuracy:true,timeout:15000,maximumAge:0}
     );
@@ -244,6 +247,7 @@ function App() {
   const owner = adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'owner';
   const canPos = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.collect_pos_payments) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
   const canManage = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.manage_orders) === 'true');
+  const canDeliver = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.deliver_orders) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [notice, setNotice] = useState('');
@@ -424,7 +428,7 @@ function App() {
     .filter(group => category === 'all' || group.id === category)
     .map(group => ({
       ...group,
-      products: catalog.filter(product => (product.category_id || 'uncategorized') === group.id)
+      products: catalog.filter(product => (product.category_id || 'uncategorized') === group.id && product.is_available !== false && !product.sold_out)
     }))
     .filter(group => group.products.length);
 
@@ -507,7 +511,7 @@ function App() {
     if(next<0 || (delta>0 && (item.is_available===false || next>Number(item.max_spoons) || parts.reduce((n,p)=>n+Number(p.spoons),0)+delta>Number(sauceSettings.cup_capacity) || (!count&&parts.length>=Number(sauceSettings.max_ingredient_types)))))return;
     updateCup(c.key,{ingredients:[...parts.filter(p=>String(p.ingredient_id)!==String(item.id)),...(next>0?[{ingredient_id:item.id,spoons:next}]:[])]});
   }
-  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?deliveryQuote.fee:0);
+  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?(customerDetails.latitude!=null?deliveryQuote.fee:deliverySettings.fee):0);
   const invalidCart = (!hasBowls && !hasProducts) || !formatAllowed ||
     (hasBowls && (invalidSpice || invalidSauces)) || cart.length > 40 ||
     (cart.length > 0 && method === 'soup' && !soup) || (!cart.length && sauceCups.length > 0);
@@ -699,7 +703,7 @@ function App() {
     if (!pending && invalidCart) return;
     if(!pending&&fulfillment==='delivery'){
       if(customerDetails.name.trim().length<2)return setNotice('กรุณากรอกชื่อผู้สั่งอย่างน้อย 2 ตัวอักษร');
-      if(!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim()))return setNotice('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
+      if(!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||customerDetails.phone.replace(/\D/g,'').length<8||customerDetails.phone.replace(/\D/g,'').length>15)return setNotice('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
       if(!customerDetails.address.trim())return setNotice('กรุณาระบุที่อยู่จัดส่ง');
       if(customerDetails.latitude==null||customerDetails.longitude==null)return setNotice('กรุณาระบุตำแหน่ง GPS ก่อนสั่งจัดส่ง');
     }
@@ -824,7 +828,8 @@ function App() {
   async function orderAction(order, action, approve) {
     if (!db || !session || !isAdmin || orderLock.current) return;
     const paymentAction = ['review_order_payment','confirm_cash_payment','confirm_cod_payment'].includes(action);
-    if (paymentAction ? !owner : !canManage) return;
+    const deliveryAction = ['start_order_delivery','mark_order_arrived','complete_driver_order'].includes(action);
+    if (paymentAction ? !owner : deliveryAction ? !canDeliver : !canManage) return;
     if (paymentAction && !window.confirm(action === 'review_order_payment' && !approve ? 'ยืนยันปฏิเสธสลิปนี้?' : `ยืนยันว่าได้รับเงินจริง ${money(order.total_amount)} บาท สำหรับ ${order.order_number} แล้ว?`)) return;
     orderLock.current = true; setOrderBusy(true);
     try {
@@ -1082,7 +1087,7 @@ function App() {
             {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices category-nav">
               <button aria-pressed={category==='all'} className={category==='all'?'active':''} onClick={()=>setCategory('all')}>ทั้งหมด</button>
               {salesConfig?.weighted_sales && <button aria-pressed={category==='mala'} className={category==='mala'?'active':''} onClick={()=>setCategory('mala')}>หม่าล่าชั่งน้ำหนัก</button>}
-              {productsEnabled && productCategories.map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
+              {productsEnabled && visibleProductGroups.map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
               {productsEnabled && category==='all' && <a className="menu-jump" href="#unit-menu">ไปเมนูเพิ่มเติม ↓</a>}
             </nav>}
             {salesConfig?.weighted_sales && (category==='all'||category==='mala') && <>
@@ -1376,11 +1381,14 @@ function App() {
                 {fulfillment==='delivery'&&<>
                   <h3>ข้อมูลจัดส่ง</h3>
                   <label>ที่อยู่ / ชื่อสถานที่ / จุดสังเกต<textarea required maxLength={500} value={customerDetails.address} onChange={e=>setCustomerDetails(old=>({...old,address:e.target.value}))}/></label>
-                  <label>หมายเหตุจัดส่ง<textarea maxLength={500} value={customerDetails.note} onChange={e=>setCustomerDetails(old=>({...old,note:e.target.value}))}/></label>
+                  <label>รายละเอียดจุดสังเกต (อาคาร ชั้น ห้อง ทางเข้า หรือจุดนัดรับ)<textarea maxLength={500} value={customerDetails.note} onChange={e=>setCustomerDetails(old=>({...old,note:e.target.value}))}/></label>
                   <button type="button" disabled={gpsBusy} onClick={captureDeliveryLocation}>{gpsBusy?'กำลังอ่าน GPS…':'ระบุตำแหน่ง GPS'}</button>
+                  <p>หรือ <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener noreferrer">เปิดแผนที่ OpenStreetMap เพื่อเลือกจุด</a> แล้วกรอกพิกัดที่เลือก</p>
+                  <div className="delivery-coordinate-fields"><label>ละติจูด<input inputMode="decimal" type="number" step="any" min="-90" max="90" value={manualGps.latitude} onChange={e=>{setManualGps(old=>({...old,latitude:e.target.value}));setCustomerDetails(old=>({...old,latitude:null,longitude:null}));setDeliveryQuote({serviceable:false,fee:0});}}/></label><label>ลองจิจูด<input inputMode="decimal" type="number" step="any" min="-180" max="180" value={manualGps.longitude} onChange={e=>{setManualGps(old=>({...old,longitude:e.target.value}));setCustomerDetails(old=>({...old,latitude:null,longitude:null}));setDeliveryQuote({serviceable:false,fee:0});}}/></label></div>
+                  <button type="button" disabled={gpsBusy||manualGps.latitude===''||manualGps.longitude===''} onClick={()=>verifyDeliveryCoordinates(manualGps.latitude,manualGps.longitude)}>{gpsBusy?'กำลังตรวจสอบพิกัด…':'ตรวจสอบพิกัดและพื้นที่จัดส่ง'}</button>
                   {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
                   {customerDetails.latitude==null&&<p role="status">ต้องระบุตำแหน่ง GPS สำหรับออเดอร์จัดส่ง</p>}
-                  <p>ค่าจัดส่ง {money(deliveryQuote.fee||deliverySettings.fee)} บาท</p>
+                  <p>ค่าจัดส่ง {money(customerDetails.latitude!=null?deliveryQuote.fee:deliverySettings.fee)} บาท</p>
                   {customerDetails.latitude!=null&&!deliveryQuote.serviceable&&<p role="alert">ที่อยู่นี้อยู่นอกพื้นที่จัดส่ง</p>}
                 </>}
               </section>
@@ -1389,7 +1397,7 @@ function App() {
                {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(customerDetails.name.trim().length<2||!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
+                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(customerDetails.name.trim().length<2||!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||customerDetails.phone.replace(/\D/g,'').length<8||customerDetails.phone.replace(/\D/g,'').length>15||!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
                 onClick={submitOrder}
               >
                 {submitting
@@ -1561,9 +1569,9 @@ function App() {
                         <details open={awaitingAcceptance || undefined} style={{margin:"12px 0",padding:12,border:"1px solid #d6bdb4",borderRadius:10,background:"#fff"}}>
                         <summary style={{cursor:"pointer",fontSize:18,fontWeight:800,padding:8}}>ดูรายละเอียดออเดอร์</summary>
                         <p>เวลาสั่ง: {new Date(order.created_at).toLocaleString("th-TH")}</p>
-                        {canManage && <><p>ลูกค้า: {order.customer_name || "ไม่ระบุ"} · โทร: {order.customer_phone || "ไม่ระบุ"}</p>{order.fulfillment_type === "delivery" && <><p>ที่อยู่: {order.delivery_address || "ไม่ระบุ"}</p>{order.delivery_latitude != null && order.delivery_longitude != null && <p><a href={`https://www.google.com/maps?q=${encodeURIComponent(order.delivery_latitude+","+order.delivery_longitude)}`} target="_blank" rel="noopener noreferrer">เปิดพิกัด GPS</a></p>}<p>หมายเหตุจัดส่ง: {order.delivery_note || "-"}</p></>}</>}
+                        {(canManage || (canDeliver && order.delivery_staff_id === session?.user?.id)) && <><p>ผู้รับ: {order.customer_name || "ไม่ระบุ"} · <a href={`tel:${String(order.customer_phone||'').replace(/[^0-9+]/g,'')}`}>โทร {order.customer_phone || "ไม่ระบุ"}</a></p>{order.fulfillment_type === "delivery" && <><p>ที่อยู่/สถานที่: {order.delivery_address || "ไม่ระบุ"}</p>{order.delivery_latitude != null && order.delivery_longitude != null && <p><a href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(order.delivery_latitude+","+order.delivery_longitude)}`} target="_blank" rel="noopener noreferrer">เปิดเส้นทางนำทาง GPS</a></p>}<p>จุดสังเกต/รายละเอียด: {order.delivery_note || "-"}</p></>}</>}
                         {owner&&order.fulfillment_type==='delivery'&&<DeliveryAssignmentPanel db={db} order={order} staff={deliveryStaff} onSaved={loadOrders}/>}
-                        {canManage&&order.fulfillment_type==='delivery'&&<DeliveryProofPanel db={db} order={order} required={deliverySettings.proofRequired} onSaved={loadOrders}/>}
+                        {(owner || (canDeliver && order.delivery_staff_id === session?.user?.id))&&order.fulfillment_type==='delivery'&&<DeliveryProofPanel db={db} order={order} required={deliverySettings.proofRequired} allowUpload={owner || (canDeliver && order.delivery_staff_id === session?.user?.id)} onSaved={loadOrders}/>}
                         {order.order_note && <p>หมายเหตุออเดอร์: {order.order_note}</p>}
                         <p>
                           {order.soup_name}
@@ -1645,8 +1653,9 @@ function App() {
                           {!awaitingAcceptance && owner && order.payment_method === 'cash' && order.payment_status === 'pending' && order.order_status === 'pending' && <button disabled={orderBusy} onClick={()=>orderAction(order,'confirm_cash_payment')}>ยืนยันรับเงินสด</button>}
                           {!awaitingAcceptance && canManage && order.order_status === 'pending' && (order.payment_status === 'paid' || (order.payment_method === 'cod' && order.payment_status === 'pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'start_paid_order')}>เริ่มทำอาหาร</button>}
                           {canManage && order.order_status==='preparing' && (order.payment_status==='paid'||(order.payment_method==='cod'&&order.payment_status==='pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'mark_order_ready')}>ทำอาหารเสร็จแล้ว</button>}
-                          {canManage && order.fulfillment_type==='delivery' && order.order_status==='ready' && (order.payment_status==='paid'||(order.payment_method==='cod'&&order.payment_status==='pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'start_order_delivery')}>เริ่มจัดส่ง</button>}
-                          {canManage && order.fulfillment_type==='delivery' && order.order_status==='delivering' && <button disabled={orderBusy} onClick={()=>orderAction(order,'mark_order_arrived')}>อาหารมาถึงแล้ว</button>}
+                          {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='ready' && (order.payment_status==='paid'||(order.payment_method==='cod'&&order.payment_status==='pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'start_order_delivery')}>เริ่มจัดส่ง</button>}
+                          {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='delivering' && <button disabled={orderBusy} onClick={()=>orderAction(order,'mark_order_arrived')}>ถึงปลายทาง</button>}
+                          {canDeliver && order.fulfillment_type==='delivery' && order.payment_status==='paid' && order.order_status==='arrived' && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_driver_order')}>ส่งสำเร็จ</button>}
                           {owner && order.payment_method==='cod' && (order.cod_payment_type||'cash')==='cash' && order.payment_status==='pending' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'confirm_cod_payment')}>ยืนยันรับเงินปลายทาง</button>}
                           {canManage && order.payment_status==='paid' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_paid_order')}>ปิดออเดอร์</button>}
                         </div>
@@ -2141,10 +2150,10 @@ function DeliveryAssignmentPanel({db,order,staff,onSaved}){
  return <section className="delivery-assignment"><h4>มอบหมายพนักงานจัดส่ง</h4><label>ผู้จัดส่ง<select disabled={!editable||busy} value={selected} onChange={e=>setSelected(e.target.value)}><option value="">ยังไม่มอบหมาย</option>{staff.map(item=><option key={item.user_id} value={item.user_id}>{item.display_name||item.username||item.user_id}</option>)}</select></label><button type="button" disabled={!editable||busy||selected===(order.delivery_staff_id||'')} onClick={save}>บันทึกการมอบหมาย</button>{!editable&&<p>เปลี่ยนผู้จัดส่งได้ก่อนเริ่มนำส่ง</p>}<small role="status">{message}</small></section>;
 }
 
-function DeliveryProofPanel({db,order,required,onSaved}){
+function DeliveryProofPanel({db,order,required,allowUpload=false,onSaved}){
  const [file,setFile]=useState(null),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[links,setLinks]=useState({});
  useEffect(()=>{let alive=true;async function load(){const entries=await Promise.all((order.delivery_proofs||[]).map(async proof=>{const {data}=await db.storage.from('delivery-proofs').createSignedUrl(proof.storage_path,300);return [proof.id,data?.signedUrl||''];}));if(alive)setLinks(Object.fromEntries(entries));}load();return()=>{alive=false;};},[db,order.delivery_proofs]);
- const canUpload=['delivering','arrived'].includes(order.order_status);
+ const canUpload=allowUpload&&['delivering','arrived'].includes(order.order_status);
  async function upload(){if(busy||!file)return;if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)return setMessage('เลือก JPG, PNG หรือ WEBP ขนาดไม่เกิน 5 MB');setBusy(true);setMessage('');let path='';try{const ext={ 'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type];path=`${order.id}/${crypto.randomUUID()}.${ext}`;const stored=await db.storage.from('delivery-proofs').upload(path,file,{contentType:file.type,upsert:false});if(stored.error)throw stored.error;const {error}=await db.rpc('register_delivery_proof',{p_order_id:order.id,p_storage_path:path,p_note:note.trim()||null,p_latitude:null,p_longitude:null});if(error)throw error;setFile(null);setNote('');setMessage('บันทึกหลักฐานจัดส่งแล้ว');await onSaved();}catch(e){setMessage('บันทึกหลักฐานไม่สำเร็จ: '+e.message);}finally{setBusy(false);}}
  return <section className="delivery-proof"><h4>หลักฐานจัดส่ง {required&&<span>ต้องแนบก่อนปิดขั้นตอน</span>}</h4>{(order.delivery_proofs||[]).map(proof=><div key={proof.id}><time>{new Date(proof.created_at).toLocaleString('th-TH')}</time>{proof.note&&<p>{proof.note}</p>}{links[proof.id]&&<a href={links[proof.id]} target="_blank" rel="noopener noreferrer"><img src={links[proof.id]} alt="หลักฐานจัดส่ง" loading="lazy"/></a>}{!links[proof.id]&&<p>ไม่มีสิทธิ์เปิดภาพหลักฐาน</p>}</div>)}{canUpload&&<><label>แนบภาพ<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)}/></label><label>หมายเหตุ<input maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label><button type="button" disabled={busy||!file} onClick={upload}>{busy?'กำลังบันทึก…':'บันทึกหลักฐานจัดส่ง'}</button></>}{required&&!(order.delivery_proofs||[]).length&&<p role="status">ร้านกำหนดให้แนบหลักฐานจัดส่ง</p>}<p role="status">{message}</p></section>;
 }

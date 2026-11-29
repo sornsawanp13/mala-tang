@@ -126,13 +126,14 @@ Deno.serve(async (req) => {
     if (payload.fulfillment_type === "delivery") {
       const name = typeof payload.customer_name === "string" ? payload.customer_name.trim() : "";
       const phone = typeof payload.customer_phone === "string" ? payload.customer_phone.trim() : "";
+      const phoneDigits = phone.replace(/\D/g, "");
       const address = typeof payload.delivery_address === "string" ? payload.delivery_address.trim() : "";
       const latitude = Number(payload.delivery_latitude);
       const longitude = Number(payload.delivery_longitude);
       if (name.length < 2 || name.length > 100) {
         return reply({ error: "กรุณากรอกชื่อผู้สั่ง 2 ถึง 100 ตัวอักษร" }, 400, origin);
       }
-      if (!/^\+?[0-9\s().-]{8,30}$/.test(phone)) {
+      if (!/^\+?[0-9\s().-]{8,30}$/.test(phone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
         return reply({ error: "กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง" }, 400, origin);
       }
       if (!address || address.length > 500) {

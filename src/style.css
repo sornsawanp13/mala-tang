@@ -127,3 +127,6 @@
 .delivery-proof h4 span{color:#9b101c}
 .delivery-assignment{padding:12px;margin:12px 0;border:1px solid #ead8d8;border-radius:10px;background:#fffafa}
 .environment-banner{width:100%;box-sizing:border-box;padding:10px 16px;background:#fff1c2;color:#5c3b00;text-align:center;font-weight:800;border-bottom:2px solid #d9a441}
+.delivery-coordinate-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.delivery-coordinate-fields input{box-sizing:border-box;width:100%}
+@media(max-width:540px){.delivery-coordinate-fields{grid-template-columns:1fr}}
