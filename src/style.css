@@ -109,3 +109,4 @@
 .category-nav button{background:#fff;color:#88141c;border-color:#d9a8a7;font-weight:500}
 .category-nav button.active{background:#a71920;color:#fff;border-color:#a71920}
 .category-nav .menu-jump{background:#a71920;color:#fff;border-color:#a71920}
+@media(max-width:420px){.unit-card-content{padding:8px 7px}.unit-quantity{gap:3px}.unit-quantity button{width:38px;height:42px}.unit-cart-summary{align-items:flex-start}}
