@@ -105,3 +105,7 @@
 @media (max-width: 620px) { .stock-split { grid-template-columns: minmax(0,1fr); } }
 .menu-jump{display:inline-flex;align-items:center;min-height:40px;padding:7px 14px;border:1px solid #a71920;border-radius:30px;background:#a71920;color:#fff;text-decoration:none;font-weight:600}
 .menu-jump:focus-visible{outline:3px solid #f5c453;outline-offset:2px}
+.category-nav{justify-content:flex-start;align-items:center}
+.category-nav button{background:#fff;color:#88141c;border-color:#d9a8a7;font-weight:500}
+.category-nav button.active{background:#a71920;color:#fff;border-color:#a71920}
+.category-nav .menu-jump{background:#a71920;color:#fff;border-color:#a71920}

@@ -47,6 +47,9 @@ function promptpayPayload(phone, amount) {
 }
 
 function App() {
+  useEffect(()=>{
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  },[]);
   const [salesConfig,setSalesConfig]=useState(null);
   const [catalogError,setCatalogError]=useState(false);
   const [category,setCategory]=useState('all');
@@ -1009,7 +1012,7 @@ function App() {
             {pending && !payment && <section className="panel"><p>มีคำขอเดิมที่ยังไม่ได้รับการยืนยัน กรุณาส่งซ้ำก่อนสั่งใหม่</p><button disabled={submitting} onClick={submitOrder}>ส่งคำขอเดิมอีกครั้ง</button></section>}
             {!payment && !salesConfig?.weighted_sales && !productsEnabled && <section className="panel" role="status">{catalogError ? 'โหลดเมนูไม่สำเร็จ กำลังลองใหม่' : salesConfig ? 'ร้านปิดรับออเดอร์ชั่วคราว' : 'กำลังโหลดเมนู'}</section>}
             <fieldset disabled={!!pending || submitting || !!payment} style={{border:0,padding:0,minWidth:0}}>
-            {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices">
+            {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices category-nav">
               <button aria-pressed={category==='all'} className={category==='all'?'active':''} onClick={()=>setCategory('all')}>ทั้งหมด</button>
               {salesConfig?.weighted_sales && <button aria-pressed={category==='mala'} className={category==='mala'?'active':''} onClick={()=>setCategory('mala')}>หม่าล่าชั่งน้ำหนัก</button>}
               {productsEnabled && productCategories.map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
