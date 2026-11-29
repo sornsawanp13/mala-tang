@@ -53,9 +53,22 @@ function promptpayPayload(phone, amount) {
 }
 
 function App() {
+  const [installPrompt,setInstallPrompt]=useState(null);
+  const [installHelp,setInstallHelp]=useState(false);
   useEffect(()=>{
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(()=>{});
+    const capture=event=>{event.preventDefault();setInstallPrompt(event);};
+    const installed=()=>setInstallPrompt(null);
+    window.addEventListener('beforeinstallprompt',capture);
+    window.addEventListener('appinstalled',installed);
+    return ()=>{window.removeEventListener('beforeinstallprompt',capture);window.removeEventListener('appinstalled',installed);};
   },[]);
+  async function installApp(){
+    if(!installPrompt){setInstallHelp(true);return;}
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    setInstallPrompt(null);
+  }
   const [salesConfig,setSalesConfig]=useState(null);
   const [catalogError,setCatalogError]=useState(false);
   const [category,setCategory]=useState('all');
@@ -1020,6 +1033,7 @@ function App() {
         <nav>
           <b>麻辣烫 · MALA TANG</b>
 
+          <button type="button" onClick={installApp}>ติดตั้งแอป</button>
           <button onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
           <button
             onClick={() =>
@@ -1031,6 +1045,7 @@ function App() {
             {page === 'shop' ? 'หลังร้าน' : 'หน้าร้าน'}
           </button>
         </nav>
+        {installHelp&&<section role="dialog" aria-modal="true" aria-labelledby="install-app-title" className="install-help"><h2 id="install-app-title">ติดตั้งเว็บเป็นแอป</h2><p>Android หรือคอมพิวเตอร์: เปิดเมนูเบราว์เซอร์ แล้วเลือก “ติดตั้งแอป” หรือ “เพิ่มไปยังหน้าจอหลัก”</p><p>iPhone/iPad: แตะปุ่มแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”</p><button type="button" onClick={()=>setInstallHelp(false)}>เข้าใจแล้ว</button></section>}
 
         <h1>หม่าล่าทั่ง</h1>
         <p>เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ</p>
