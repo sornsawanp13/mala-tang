@@ -79,3 +79,27 @@
 .finance-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; text-align: center; font-size: clamp(.62rem,1.7vw,.85rem); }
 .finance-calendar div { display: grid; gap: 4px; min-height: 42px; padding: 3px 1px; border: 1px solid #eee0d7; border-radius: 4px; overflow-wrap: anywhere; }
 .finance-calendar span { color: #941c24; }
+
+.stock-fieldset { min-width: 0; border: 0; padding: 0; }
+.stock-panel input, .stock-panel select { max-width: 100%; padding: 7px; border: 1px solid #d8c8c0; border-radius: 8px; }
+.stock-picker { display: grid; max-width: 360px; gap: 4px; margin-bottom: 12px; }
+.stock-form { display: grid; gap: 8px; width: min(100%, 560px); }
+.stock-form label { display: grid; gap: 4px; }
+.stock-form label:has(input[type=checkbox]) { display: block; }
+.stock-form h4 { margin: 4px 0; }
+.stock-cards, .stock-board { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); margin-block: 8px; }
+.stock-cards article, .stock-board section, .stock-category, .stock-item-detail { padding: 12px; border: 1px solid #eee0d7; border-radius: 10px; }
+.stock-cards article { display: grid; align-content: start; gap: 8px; }
+.stock-cards article h4, .stock-cards article p { margin: 0; }
+.stock-board ul, .stock-category ul, .stock-compact, .stock-split ul { list-style: none; margin: 0; padding: 0; }
+.stock-panel li { margin-block: 5px; }
+.stock-panel table small { display: block; }
+.stock-panel table input { width: 7em; }
+.stock-photo { display: grid; place-items: center; aspect-ratio: 16/9; background: #fff0e7; color: #741822; overflow: hidden; text-align: center; }
+.stock-photo img { width: 100%; height: 100%; object-fit: cover; }
+.stock-status { display: inline-block; width: fit-content; padding: 2px 6px; border-radius: 7px; font-size: .8rem; background: #f3ede9; }
+.stock-expired, .stock-empty { background: #ffe1e1; color: #8b111f; }
+.stock-low { background: #fff0c9; color: #694500; }
+.stock-normal { background: #e7f6ed; color: #145733; }
+.stock-split { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr); gap: 12px; }
+@media (max-width: 620px) { .stock-split { grid-template-columns: minmax(0,1fr); } }
