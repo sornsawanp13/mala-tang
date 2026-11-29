@@ -54,6 +54,8 @@ function App() {
     window.addEventListener('focus',refreshSales);
     return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refreshSales);};
   },[]);
+  const [paymentChannels,setPaymentChannels]=useState(null);
+  useEffect(()=>{let alive=true;async function refresh(){const {data,error}=await db.rpc('read_payment_channels');if(alive)setPaymentChannels(error?null:data);}if(!db)return;refresh();const timer=setInterval(refresh,15000);return()=>{alive=false;clearInterval(timer);};},[]);
   const [paymentMethod,setPaymentMethod] = useState('cash');
   const [fulfillment,setFulfillment]=useState('pickup');
   const [codType,setCodType]=useState('cash');
@@ -578,7 +580,9 @@ function App() {
     setCart([]);
   }
 
+  const channelAllowed=paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
   async function submitOrder() {
+    if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
     if (!pending && salesConfig?.weighted_sales !== true) return setNotice("ร้านยังไม่เปิดรับออเดอร์หม่าล่า");
     if (!pending && (invalidSpice || invalidSauces || (!cart.length && !bowls.length) || cart.length>40 || (cart.length && method==='soup'&&!soup) || (!cart.length && sauceCups.length))) return;
@@ -1161,11 +1165,11 @@ function App() {
               <button disabled={invalidSpice || invalidSauces || !cart.length || cart.length>40 || bowls.length>=9 || (method==='soup'&&!soup)} onClick={addBowl}>+ เพิ่มถ้วยถัดไป</button>
               <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>{setFulfillment(v);if(v==='delivery'&&paymentMethod==='cash')setPaymentMethod('cod');}}>{l}</button>)}</div>
                <h3>เลือกวิธีชำระเงิน</h3>
-              <div className="choices"><button disabled={fulfillment==='delivery'} className={paymentMethod==='cash'?'active':''} onClick={()=>setPaymentMethod('cash')}>ชำระเงินสดที่ร้าน</button><button className={paymentMethod==='promptpay'?'active':''} onClick={()=>setPaymentMethod('promptpay')}>ชำระผ่าน QR Code</button><button className={paymentMethod==='cod'?'active':''} onClick={()=>setPaymentMethod('cod')}>ชำระเงินปลายทาง</button></div>
-               {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
+              <div className="choices"><button disabled={fulfillment==='delivery'||!paymentChannels?.cash_enabled} className={paymentMethod==='cash'?'active':''} onClick={()=>setPaymentMethod('cash')}>ชำระเงินสดที่ร้าน</button><button disabled={!paymentChannels?.qr_enabled} className={paymentMethod==='promptpay'?'active':''} onClick={()=>setPaymentMethod('promptpay')}>ชำระผ่าน QR Code</button><button disabled={!paymentChannels?.cash_enabled&&!paymentChannels?.qr_enabled} className={paymentMethod==='cod'?'active':''} onClick={()=>setPaymentMethod('cod')}>ชำระเงินปลายทาง</button></div>
+               {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={invalidSpice||invalidSauces||(!cart.length&&!bowls.length)||cart.length>40||(!cart.length&&sauceCups.length>0)||(cart.length>0&&method==='soup'&&!soup)||submitting||!!pending}
+                disabled={!channelAllowed||invalidSpice||invalidSauces||(!cart.length&&!bowls.length)||cart.length>40||(!cart.length&&sauceCups.length>0)||(cart.length>0&&method==='soup'&&!soup)||submitting||!!pending}
                 onClick={submitOrder}
               >
                 {submitting
@@ -1875,5 +1879,5 @@ function PaymentConfigurationPanel(){
  useEffect(()=>{let alive=true;db.from('payment_configuration').select('*').eq('id',1).single().then(({data,error})=>{if(alive){if(error)setMessage('โหลดการตั้งค่าไม่สำเร็จ: '+error.message);else setConfig(data);}});return()=>{alive=false;};},[]);
  const change=(key,value)=>setConfig(old=>({...old,[key]:value}));
  async function save(e){e.preventDefault();setBusy(true);setMessage('');try{const {id,...values}=config;const {data,error}=await db.from('payment_configuration').update(values).eq('id',1).select('id').single();if(error||!data)throw error||new Error('ไม่พบข้อมูล');setMessage('บันทึกการตั้งค่าร่างสำเร็จ');}catch(error){setMessage('บันทึกไม่สำเร็จ: '+error.message);}finally{setBusy(false);}}
- return <section className="panel"><h2>ตั้งค่าการชำระเงิน</h2><p>การตั้งค่าร่างสำหรับระบบใหม่ ยังไม่มีผลต่อการรับเงินจริงหรือ QR เดิม จนกว่าจะเชื่อมระบบชำระเงิน</p>{config&&<form onSubmit={save}><label>ธนาคาร<input maxLength={100} value={config.bank_name} onChange={e=>change('bank_name',e.target.value)}/></label><label>หมายเลขพร้อมเพย์<input inputMode="numeric" pattern="[0-9]{10}|[0-9]{13}" maxLength={13} value={config.promptpay_target} onChange={e=>change('promptpay_target',e.target.value)}/></label><label>การแนบสลิป<select value={config.slip_mode} onChange={e=>change('slip_mode',e.target.value)}><option value="required">บังคับแนบสลิป</option><option value="optional">แนบหรือไม่ก็ได้</option><option value="none">ไม่ต้องแนบ</option></select></label>{[['cash_enabled','รับเงินสด'],['qr_enabled','รับเงินผ่าน QR'],['sound_enabled','เสียงแจ้งเตือน']].map(([key,label])=><label key={key}><input type="checkbox" checked={config[key]} onChange={e=>change(key,e.target.checked)}/>{label}</label>)}<p>ตรวจสอบเงินเข้าอัตโนมัติ: ยังไม่ได้เชื่อมผู้ให้บริการ</p><button disabled={busy} type="submit">{busy?'กำลังบันทึก':'บันทึกการตั้งค่าร่าง'}</button></form>}<p role="status">{message}</p></section>;
+ return <section className="panel"><h2>ตั้งค่าการชำระเงิน</h2><p>เปิด–ปิดเงินสดและ QR สำหรับออเดอร์ใหม่ได้แล้ว ส่วนธนาคาร เบอร์พร้อมเพย์ เงื่อนไขสลิป และเสียงยังเป็นการตั้งค่าร่าง ออเดอร์เดิมไม่เปลี่ยนแปลง</p>{config&&<form onSubmit={save}><label>ธนาคาร<input maxLength={100} value={config.bank_name} onChange={e=>change('bank_name',e.target.value)}/></label><label>หมายเลขพร้อมเพย์<input inputMode="numeric" pattern="[0-9]{10}|[0-9]{13}" maxLength={13} value={config.promptpay_target} onChange={e=>change('promptpay_target',e.target.value)}/></label><label>การแนบสลิป<select value={config.slip_mode} onChange={e=>change('slip_mode',e.target.value)}><option value="required">บังคับแนบสลิป</option><option value="optional">แนบหรือไม่ก็ได้</option><option value="none">ไม่ต้องแนบ</option></select></label>{[['cash_enabled','รับเงินสด'],['qr_enabled','รับเงินผ่าน QR'],['sound_enabled','เสียงแจ้งเตือน']].map(([key,label])=><label key={key}><input type="checkbox" checked={config[key]} onChange={e=>change(key,e.target.checked)}/>{label}</label>)}<p>ตรวจสอบเงินเข้าอัตโนมัติ: ยังไม่ได้เชื่อมผู้ให้บริการ</p><button disabled={busy} type="submit">{busy?'กำลังบันทึก':'บันทึกการตั้งค่าร่าง'}</button></form>}<p role="status">{message}</p></section>;
 }
