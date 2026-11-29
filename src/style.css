@@ -121,7 +121,8 @@
 .order-chat-messages .chat-customer{margin-left:10%}
 .order-chat-messages .chat-staff{margin-right:10%;background:#fff0f0}
 .review-card{padding:12px;margin:10px 0;border:1px solid #ead8d8;border-radius:10px;background:#fff}
-.checkout-details label,.store-settings-form label,.order-interactions label,.order-chat-staff label,.delivery-proof label,.review-card label{display:grid;gap:6px;align-items:stretch}
+.checkout-details label,.store-settings-form label,.order-interactions label,.order-chat-staff label,.delivery-proof label,.delivery-assignment label,.review-card label{display:grid;gap:6px;align-items:stretch}
 .delivery-proof{padding:12px;margin:12px 0;border:1px solid #ead8d8;border-radius:10px;background:#fffafa}
 .delivery-proof img{display:block;width:min(100%,360px);max-height:260px;object-fit:contain;border-radius:8px;margin:8px 0}
 .delivery-proof h4 span{color:#9b101c}
+.delivery-assignment{padding:12px;margin:12px 0;border:1px solid #ead8d8;border-radius:10px;background:#fffafa}
