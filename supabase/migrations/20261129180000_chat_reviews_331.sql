@@ -17,7 +17,7 @@ BEGIN
   RETURN NEW;
 END;
 $$;
-CREATE TRIGGER set_order_completed_at_331 BEFORE UPDATE OF order_status ON public.orders
+CREATE OR REPLACE TRIGGER set_order_completed_at_331 BEFORE UPDATE OF order_status ON public.orders
 FOR EACH ROW EXECUTE FUNCTION public.set_order_completed_at_331();
 
 CREATE OR REPLACE FUNCTION public.list_customer_chat_messages(p_order_id uuid, p_tracking_token text)
@@ -88,9 +88,13 @@ BEGIN
   IF nullif(btrim(p_message), '') IS NULL OR char_length(p_message) > 1000 THEN
     RAISE EXCEPTION 'ข้อความต้องมีความยาว 1 ถึง 1000 ตัวอักษร';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.orders WHERE id=p_order_id) THEN
-    RAISE EXCEPTION 'ไม่พบออเดอร์';
-  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.orders o JOIN public.shop_settings s ON s.id=1
+    WHERE o.id=p_order_id AND s.chat_enabled AND (
+      o.order_status NOT IN ('completed','cancelled') OR
+      now()-coalesce(o.delivery_completed_at,o.completed_at,o.cancelled_at,o.created_at)<=make_interval(hours=>s.chat_after_close_hours)
+    )
+  ) THEN RAISE EXCEPTION 'ไม่พบออเดอร์หรือหมดเวลาแชท'; END IF;
   INSERT INTO public.order_chat_messages(order_id,sender_type,staff_user_id,message)
   VALUES (p_order_id,'staff',auth.uid(),btrim(p_message));
   RETURN true;
