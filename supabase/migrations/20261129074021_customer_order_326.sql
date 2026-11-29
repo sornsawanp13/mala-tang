@@ -168,7 +168,7 @@ BEGIN
       RAISE EXCEPTION 'Invalid spice level';
     END IF;
 
-    
+
       IF p_payload ->> 'acceptance_required' = 'true'
          OR EXISTS (
            SELECT 1
@@ -183,7 +183,7 @@ BEGIN
       END IF;
 
       INSERT INTO public.order_bowls (
-      
+
       id, order_id, bowl_number, cooking_method,
       soup_name, spice_level, total_weight, total_amount
     )

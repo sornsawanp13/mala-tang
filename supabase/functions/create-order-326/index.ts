@@ -183,7 +183,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    
+
     if (
       typeof payload.request_token !== "string" ||
       !/^[a-f0-9]{64}$/.test(payload.request_token)
