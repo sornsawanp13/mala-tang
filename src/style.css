@@ -57,3 +57,25 @@
 .unit-cart-summary span { overflow-wrap: anywhere; }
 .unit-cart-summary b { white-space: nowrap; }
 .unit-order-note { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.finance-panel { min-width: 0; }
+.finance-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 12px 0; }
+.finance-controls label { display: grid; gap: 4px; }
+.finance-panel input, .finance-panel select { max-width: 100%; padding: 7px; border: 1px solid #d8c8c0; border-radius: 8px; }
+.finance-section { margin: 10px 0; padding: 12px; border: 1px solid #eee0d7; border-radius: 10px; }
+.finance-section summary { cursor: pointer; font-weight: 600; }
+.finance-warning { background: #fff3d8; color: #663707; padding: 10px; border-radius: 8px; }
+.finance-negative { color: #a80e1b; }
+.finance-table { overflow-x: auto; }
+.finance-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.finance-table th, .finance-table td { border-bottom: 1px solid #eee0d7; padding: 8px; }
+.finance-table th { background: #fff2ed; }
+.finance-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,155px),1fr)); gap: 8px; }
+.finance-kpis div { display: grid; gap: 5px; padding: 12px; border: 1px solid #eee0d7; border-radius: 10px; }
+.finance-chart { display: grid; gap: 7px; }
+.finance-chart-row { display: grid; grid-template-columns: 6rem minmax(0,1fr) minmax(5rem,auto); gap: 6px; align-items: center; font-size: .82rem; }
+.finance-chart-track { position: relative; height: 13px; background: linear-gradient(to right,#fff1f0 49.8%,#b0918d 49.8% 50.2%,#e8f5ec 50.2%); border-radius: 4px; }
+.finance-chart-track span { position: absolute; height: 100%; }
+.finance-calendar { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 3px; text-align: center; font-size: clamp(.62rem,1.7vw,.85rem); }
+.finance-calendar div { display: grid; gap: 4px; min-height: 42px; padding: 3px 1px; border: 1px solid #eee0d7; border-radius: 4px; overflow-wrap: anywhere; }
+.finance-calendar span { color: #941c24; }
