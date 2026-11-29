@@ -73,11 +73,11 @@ function App() {
   const [codType,setCodType]=useState('cash');
   const [customerDetails,setCustomerDetails]=useState({name:'',phone:'',address:'',note:'',latitude:null,longitude:null});
   const [gpsBusy,setGpsBusy]=useState(false);
-  const [deliverySettings,setDeliverySettings]=useState({fee:0,chat:false,reviews:false});
+  const [deliverySettings,setDeliverySettings]=useState({fee:0,chat:false,reviews:false,proofRequired:false});
   useEffect(()=>{
     if(!db)return;
-    db.from('shop_settings').select('delivery_fee,chat_enabled,reviews_enabled').eq('id',1).maybeSingle()
-      .then(({data})=>{if(data)setDeliverySettings({fee:Number(data.delivery_fee)||0,chat:data.chat_enabled===true,reviews:data.reviews_enabled===true});});
+    db.from('shop_settings').select('delivery_fee,chat_enabled,reviews_enabled,require_delivery_proof').eq('id',1).maybeSingle()
+      .then(({data})=>{if(data)setDeliverySettings({fee:Number(data.delivery_fee)||0,chat:data.chat_enabled===true,reviews:data.reviews_enabled===true,proofRequired:data.require_delivery_proof===true});});
   },[]);
   function captureDeliveryLocation(){
     if(!navigator.geolocation)return setNotice('อุปกรณ์นี้ไม่รองรับการระบุตำแหน่ง GPS');
@@ -775,7 +775,10 @@ function App() {
     // order_sauces has its own RLS policy; show a warning if admin SELECT is denied.
     const ids = orderList.map(x => x.id);
     if (!ids.length) return setOrders([]);
-    const saucesResult = await db.from('order_sauces').select('*').in('order_id', ids).order('cup_number');
+    const [saucesResult,proofsResult] = await Promise.all([
+      db.from('order_sauces').select('*').in('order_id', ids).order('cup_number'),
+      db.from('delivery_proofs').select('id,order_id,storage_path,note,latitude,longitude,created_at').in('order_id', ids).order('created_at')
+    ]);
     if (saucesResult.error) {
       setNotice('โหลดออเดอร์ได้ แต่โหลดน้ำจิ้มไม่ได้: ' + saucesResult.error.message);
     }
@@ -783,7 +786,9 @@ function App() {
     for (const cup of saucesResult.data || []) {
       (sauceMap[cup.order_id] ||= []).push(cup);
     }
-    setOrders(orderList.map(x => ({ ...x, order_sauces: sauceMap[x.id] || [] })));
+    if(proofsResult.error)setNotice('โหลดใบสั่งได้ แต่โหลดหลักฐานจัดส่งไม่ได้: '+proofsResult.error.message);
+    const proofMap={};for(const proof of proofsResult.data||[])(proofMap[proof.order_id]||=[]).push(proof);
+    setOrders(orderList.map(x => ({ ...x, order_sauces: sauceMap[x.id] || [], delivery_proofs:proofMap[x.id]||[] })));
   }
 
   async function orderAction(order, action, approve) {
@@ -1525,6 +1530,7 @@ function App() {
                         <summary style={{cursor:"pointer",fontSize:18,fontWeight:800,padding:8}}>ดูรายละเอียดออเดอร์</summary>
                         <p>เวลาสั่ง: {new Date(order.created_at).toLocaleString("th-TH")}</p>
                         {canManage && <><p>ลูกค้า: {order.customer_name || "ไม่ระบุ"} · โทร: {order.customer_phone || "ไม่ระบุ"}</p>{order.fulfillment_type === "delivery" && <><p>ที่อยู่: {order.delivery_address || "ไม่ระบุ"}</p>{order.delivery_latitude != null && order.delivery_longitude != null && <p><a href={`https://www.google.com/maps?q=${encodeURIComponent(order.delivery_latitude+","+order.delivery_longitude)}`} target="_blank" rel="noopener noreferrer">เปิดพิกัด GPS</a></p>}<p>หมายเหตุจัดส่ง: {order.delivery_note || "-"}</p></>}</>}
+                        {canManage&&order.fulfillment_type==='delivery'&&<DeliveryProofPanel db={db} order={order} required={deliverySettings.proofRequired} onSaved={loadOrders}/>}
                         {order.order_note && <p>หมายเหตุออเดอร์: {order.order_note}</p>}
                         <p>
                           {order.soup_name}
@@ -2092,6 +2098,14 @@ function PosCustomerDisplay(){
  useEffect(()=>{let alive=true;setAdQr('');if(ad?.qr&&safeMedia(ad.link))QRCode.toDataURL(safeMedia(ad.link),{width:180,margin:4}).then(v=>{if(alive)setAdQr(v);}).catch(()=>{});return()=>{alive=false;};},[ad?.link,ad?.qr]);
  const live=bill&&now-last<5000,success=live&&bill.online&&bill.status==='paid',idle=!live||(!bill.orderNumber&&!bill.items.length)||(success&&cfg.auto&&paidAt&&now-paidAt>=cfg.seconds*1000),fmt=n=>(Number(n)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}),light=cfg.layout==='light',color=/^#[0-9a-f]{6}$/i.test(cfg.color)?cfg.color:'#a71920';
  return <main style={{minHeight:'100vh',fontSize:cfg.fontScale+'%',maxWidth:cfg.ratio==='auto'?'100%':`min(100%, calc(100vh * ${cfg.ratio}))`,margin:'auto',background:light?'#fff':'#171717',color:light?'#222':'#fff',padding:'clamp(16px,3vw,40px)',boxSizing:'border-box'}}><header style={{display:'flex',alignItems:'center',gap:16,justifyContent:cfg.logoPosition==='center'?'center':cfg.logoPosition==='right'?'flex-end':'flex-start',flexDirection:cfg.logoPosition==='right'?'row-reverse':'row',background:color,color:'#fff',padding:16,borderRadius:12}}>{safeMedia(cfg.logo)&&<img src={safeMedia(cfg.logo)} alt="โลโก้" width={cfg.logoSize}/>}<h1>{cfg.name}</h1><button type="button" onClick={()=>document.fullscreenElement?document.exitFullscreen?.():document.documentElement.requestFullscreen?.().catch(()=>{})}>เต็มจอ</button></header>{idle?<section style={{textAlign:cfg.textPosition}}><h1>{cfg.welcome}</h1>{ad&&<div style={{position:'relative',overflow:'hidden',height:'65vh',display:'grid',placeItems:'center'}}><a style={{width:'100%',height:'100%',display:'grid',placeItems:'center'}} href={safeMedia(ad.link)||undefined} target="_blank" rel="noopener noreferrer">{ad.type==='video'?<video key={ad.url} src={safeMedia(ad.url)} autoPlay muted loop playsInline style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>:<img src={safeMedia(ad.url)} alt={ad.name} style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>}</a>{adQr&&<div style={{position:'absolute',top:cfg.adQrPosition.startsWith('top')?8:undefined,bottom:cfg.adQrPosition.startsWith('top')?undefined:8,left:cfg.adQrPosition.endsWith('left')?8:cfg.adQrPosition==='center'?'50%':undefined,right:cfg.adQrPosition.endsWith('right')?8:undefined,transform:cfg.adQrPosition==='center'?'translateX(-50%)':undefined,width:cfg.adQrSize+'%',maxWidth:'40vh',background:'white',color:'#222',padding:6,textAlign:'center'}}><img src={adQr} alt="QR ลิงก์โฆษณา" style={{width:'100%'}}/><small>{cfg.adQrLabel}</small></div>}</div>}{!live&&<p>รอเชื่อมต่อเคาน์เตอร์</p>}<p>{cfg.ticker}</p></section>:<><p>{bill.orderNumber||'ตะกร้าทดลอง'} {cfg.cashier&&bill.cashierName?' · ผู้คิดเงิน: '+bill.cashierName:''}</p><div style={{display:'grid',gridTemplateColumns:cfg.layout==='focus'?'1fr':'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:24}}><section style={{maxHeight:'70vh',overflow:'auto'}}>{cfg.details&&bill.bowls?.length?bill.bowls.map(b=><article key={b.id} style={{padding:12,borderBottom:'1px solid #888'}}><h2>ชามที่ {b.bowl_number}</h2><p>{b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</p>{(bill.details||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>{x.ingredient_name} {x.weight_grams} กรัม — {Number(x.price).toFixed(2)} บาท</p>)}{(bill.sauces||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>น้ำจิ้ม: {x.sauce_name||'ปรุงเอง'} · {Number(x.price).toFixed(2)} บาท</p>)}<p>{b.bowl_note}</p><strong>{b.total_weight} กรัม · {Number(b.total_amount).toFixed(2)} บาท</strong></article>):bill.items.map((x,i)=><p key={i}>{x.name} × {x.qty} — {fmt(x.amount)} บาท</p>)}{(bill.products||[]).map((x,i)=><p key={i}>{x.product_name} × {x.quantity} — {(Number(x.unit_price)*x.quantity).toFixed(2)} บาท</p>)}</section><section style={{textAlign:'center',padding:24,borderRadius:16,background:success?'#14532d':color,color:'white'}}><h2>{success?'ชำระเงินสำเร็จ':'ยอดชำระ'}</h2><strong style={{fontSize:`clamp(32px,7vw,${cfg.totalSize}px)`}}>{fmt(bill.total)} บาท</strong>{success?<h2>{cfg.thanks}</h2>:<>{bill.status==='pending'&&bill.qr&&<div><img src={bill.qr} alt="QR PromptPay" style={{width:`min(${cfg.payQrSize}px,100%)`,background:'white'}}/><p>สแกนชำระเงิน</p></div>}<p>{bill.status==='reviewing'?'รอตรวจสอบสลิป':bill.online?'รอชำระเงิน':'ทดลอง ไม่รับเงินจริง'}</p>{bill.paid!=null&&<p>รับ {fmt(bill.paid)} บาท · {bill.paid>=bill.total?'ทอน':'ขาด'} {fmt(Math.abs(bill.paid-bill.total))} บาท</p>}</>}</section></div></>}</main>;
+}
+
+function DeliveryProofPanel({db,order,required,onSaved}){
+ const [file,setFile]=useState(null),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[links,setLinks]=useState({});
+ useEffect(()=>{let alive=true;async function load(){const entries=await Promise.all((order.delivery_proofs||[]).map(async proof=>{const {data}=await db.storage.from('delivery-proofs').createSignedUrl(proof.storage_path,300);return [proof.id,data?.signedUrl||''];}));if(alive)setLinks(Object.fromEntries(entries));}load();return()=>{alive=false;};},[db,order.delivery_proofs]);
+ const canUpload=['delivering','arrived'].includes(order.order_status);
+ async function upload(){if(busy||!file)return;if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)return setMessage('เลือก JPG, PNG หรือ WEBP ขนาดไม่เกิน 5 MB');setBusy(true);setMessage('');let path='';try{const ext={ 'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type];path=`${order.id}/${crypto.randomUUID()}.${ext}`;const stored=await db.storage.from('delivery-proofs').upload(path,file,{contentType:file.type,upsert:false});if(stored.error)throw stored.error;const {error}=await db.rpc('register_delivery_proof',{p_order_id:order.id,p_storage_path:path,p_note:note.trim()||null,p_latitude:null,p_longitude:null});if(error)throw error;setFile(null);setNote('');setMessage('บันทึกหลักฐานจัดส่งแล้ว');await onSaved();}catch(e){setMessage('บันทึกหลักฐานไม่สำเร็จ: '+e.message);}finally{setBusy(false);}}
+ return <section className="delivery-proof"><h4>หลักฐานจัดส่ง {required&&<span>ต้องแนบก่อนปิดขั้นตอน</span>}</h4>{(order.delivery_proofs||[]).map(proof=><div key={proof.id}><time>{new Date(proof.created_at).toLocaleString('th-TH')}</time>{proof.note&&<p>{proof.note}</p>}{links[proof.id]&&<a href={links[proof.id]} target="_blank" rel="noopener noreferrer"><img src={links[proof.id]} alt="หลักฐานจัดส่ง" loading="lazy"/></a>}{!links[proof.id]&&<p>ไม่มีสิทธิ์เปิดภาพหลักฐาน</p>}</div>)}{canUpload&&<><label>แนบภาพ<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)}/></label><label>หมายเหตุ<input maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/></label><button type="button" disabled={busy||!file} onClick={upload}>{busy?'กำลังบันทึก…':'บันทึกหลักฐานจัดส่ง'}</button></>}{required&&!(order.delivery_proofs||[]).length&&<p role="status">ร้านกำหนดให้แนบหลักฐานจัดส่ง</p>}<p role="status">{message}</p></section>;
 }
 
 function PublicReviews({db}){
