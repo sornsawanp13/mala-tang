@@ -1,0 +1,203 @@
+-- Delivery GPS is mandatory at checkout even if a legacy setting is false.
+-- The function validates and checks the delivery polygon before creating an order.
+CREATE OR REPLACE FUNCTION public.create_customer_order_326(p_payload jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_key uuid := (p_payload->>'idempotency_key')::uuid;
+  v_token text := p_payload->>'request_token';
+  v_token_hash text := encode(extensions.digest(v_token, 'sha256'), 'hex');
+  v_payload_hash text := encode(extensions.digest((p_payload - 'request_token')::text, 'sha256'), 'hex');
+  v_products jsonb := coalesce(p_payload->'products', '[]'::jsonb);
+  v_bowls jsonb := p_payload->'bowls';
+  v_fulfillment text := coalesce(p_payload->>'fulfillment_type', 'pickup');
+  v_payment text := p_payload->>'payment_method';
+  v_cod text := p_payload->>'cod_payment_type';
+  v_existing public.order_v5_requests%ROWTYPE;
+  v_order public.orders%ROWTYPE;
+  v_config public.sales_configuration%ROWTYPE;
+  v_product public.products%ROWTYPE;
+  v_line record;
+  v_result jsonb;
+  v_product_total numeric := 0;
+  v_delivery_fee numeric := 0;
+  v_require_gps boolean := true;
+  v_latitude double precision;
+  v_longitude double precision;
+BEGIN
+  IF v_key IS NULL OR v_token IS NULL OR v_token !~ '^[a-f0-9]{64}$' THEN
+    RAISE EXCEPTION 'Invalid request credentials';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_key::text, 0));
+
+  SELECT * INTO v_existing FROM public.order_v5_requests WHERE request_key = v_key;
+  IF FOUND THEN
+    IF v_existing.token_hash IS DISTINCT FROM v_token_hash
+      OR v_existing.payload_hash IS DISTINCT FROM v_payload_hash THEN
+      RAISE EXCEPTION 'Request verification failed';
+    END IF;
+    SELECT * INTO STRICT v_order FROM public.orders WHERE id = v_existing.order_id;
+  ELSE
+    IF jsonb_typeof(v_products) IS DISTINCT FROM 'array'
+      OR jsonb_typeof(v_bowls) IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ข้อมูลตะกร้าไม่ถูกต้อง';
+    END IF;
+    IF jsonb_array_length(v_products) > 40 OR jsonb_array_length(v_bowls) > 10
+      OR jsonb_array_length(v_products) + jsonb_array_length(v_bowls) = 0 THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'จำนวนรายการในตะกร้าไม่ถูกต้อง';
+    END IF;
+    IF v_fulfillment NOT IN ('pickup', 'delivery') OR v_payment IS NULL
+      OR v_payment NOT IN ('cash', 'promptpay', 'cod')
+      OR (v_payment = 'cash' AND v_fulfillment = 'delivery')
+      OR (v_payment = 'cod' AND coalesce(v_cod, '') NOT IN ('cash', 'promptpay'))
+      OR (v_payment <> 'cod' AND v_cod IS NOT NULL) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'วิธีรับอาหารหรือชำระเงินไม่ถูกต้อง';
+    END IF;
+
+    SELECT * INTO STRICT v_config FROM public.sales_configuration WHERE id = 1 FOR SHARE;
+    IF v_fulfillment = 'delivery' THEN
+      SELECT require_delivery_gps, delivery_fee
+        INTO v_require_gps, v_delivery_fee
+        FROM public.shop_settings WHERE id = 1 FOR SHARE;
+      v_delivery_fee := coalesce(v_delivery_fee, 0);
+      IF char_length(btrim(coalesce(p_payload->>'customer_name',''))) NOT BETWEEN 2 AND 100 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุชื่อผู้รับ 2–100 ตัวอักษร';
+      END IF;
+      IF btrim(coalesce(p_payload->>'customer_phone','')) !~ '^\+?[0-9[:space:]().-]{8,30}$'
+         OR char_length(regexp_replace(coalesce(p_payload->>'customer_phone',''), '[^0-9]', '', 'g')) NOT BETWEEN 8 AND 15 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุเบอร์โทรศัพท์ที่ติดต่อได้';
+      END IF;
+      IF nullif(btrim(p_payload->>'delivery_address'), '') IS NULL
+         OR length(p_payload->>'delivery_address') > 500
+         OR length(coalesce(p_payload->>'delivery_note','')) > 500 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุที่อยู่จัดส่ง';
+      END IF;
+      IF coalesce(p_payload->>'delivery_latitude','') !~ '^-?[0-9]+(\.[0-9]+)?$'
+         OR coalesce(p_payload->>'delivery_longitude','') !~ '^-?[0-9]+(\.[0-9]+)?$' THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'กรุณาระบุตำแหน่ง GPS';
+      ELSE
+        v_latitude := (p_payload->>'delivery_latitude')::double precision;
+        v_longitude := (p_payload->>'delivery_longitude')::double precision;
+        IF EXISTS (SELECT 1 FROM public.delivery_service_zones WHERE is_active) THEN
+          v_delivery_fee := public.delivery_zone_fee(v_latitude,v_longitude);
+          IF v_delivery_fee IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ตำแหน่งนี้อยู่นอกพื้นที่จัดส่ง';
+          END IF;
+        END IF;
+        IF EXISTS (SELECT 1 FROM public.delivery_service_zones WHERE is_active) THEN
+          v_delivery_fee := public.delivery_zone_fee(v_latitude,v_longitude);
+          IF v_delivery_fee IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ตำแหน่งนี้อยู่นอกพื้นที่จัดส่ง';
+          END IF;
+        END IF;
+        IF EXISTS (SELECT 1 FROM public.delivery_service_zones WHERE is_active) THEN
+          v_delivery_fee := public.delivery_zone_fee(v_latitude,v_longitude);
+          IF v_delivery_fee IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ตำแหน่งนี้อยู่นอกพื้นที่จัดส่ง';
+          END IF;
+        END IF;
+        IF v_latitude NOT BETWEEN -90 AND 90 OR v_longitude NOT BETWEEN -180 AND 180 THEN
+          RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'พิกัด GPS ไม่ถูกต้อง';
+        END IF;
+      END IF;
+    END IF;
+    IF (jsonb_array_length(v_bowls) > 0 AND NOT v_config.weighted_sales)
+      OR (jsonb_array_length(v_products) > 0 AND (
+        NOT v_config.product_sales OR
+        CASE WHEN jsonb_array_length(v_bowls) > 0 THEN NOT v_config.mixed_sales ELSE NOT v_config.product_only END
+      )) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ร้านยังไม่เปิดรับการขายรูปแบบนี้';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_products) AS p(value)
+      WHERE coalesce(p.value->>'product_id', '') !~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+        OR jsonb_typeof(p.value->'quantity') IS DISTINCT FROM 'number'
+        OR coalesce(p.value->>'quantity', '') !~ '^[1-9][0-9]?$'
+    ) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'จำนวนสินค้าแต่ละรายการต้องอยู่ระหว่าง 1 ถึง 99';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_products) AS p(value)
+      WHERE (p.value ? 'note' AND jsonb_typeof(p.value->'note') NOT IN ('string','null'))
+        OR char_length(coalesce(p.value->>'note','')) > 200
+    ) THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'หมายเหตุสินค้าแต่ละรายการต้องไม่เกิน 200 ตัวอักษร';
+    END IF;
+
+    BEGIN
+      v_result := public.insert_customer_order_326(
+        p_payload || jsonb_build_object('acceptance_required', true, 'fulfillment_type', v_fulfillment)
+      );
+      IF (v_result->>'duplicate')::boolean THEN
+        RAISE EXCEPTION 'Request key unavailable';
+      END IF;
+
+      -- Match the order of stock locks in reserve_v5_stock.
+      PERFORM i.id FROM public.ingredients i
+      WHERE i.id IN (SELECT ingredient_id FROM public.order_items WHERE order_id = (v_result->>'order_id')::uuid)
+      ORDER BY i.id FOR UPDATE;
+
+      FOR v_line IN
+        WITH lines AS (
+          SELECT (p.value->>'product_id')::uuid AS id,
+            nullif(regexp_replace(coalesce(p.value->>'note',''), '^[[:space:]]+|[[:space:]]+$', '', 'g'), '') AS note,
+            (p.value->>'quantity')::integer AS quantity
+          FROM jsonb_array_elements(v_products) AS p(value)
+        ), grouped AS (
+          SELECT id, note, sum(quantity) AS quantity FROM lines GROUP BY id, note
+        )
+        SELECT id, note, quantity, sum(quantity) OVER (PARTITION BY id) AS product_quantity
+        FROM grouped ORDER BY id, note
+      LOOP
+        SELECT * INTO v_product FROM public.products p WHERE p.id = v_line.id FOR UPDATE;
+        IF NOT FOUND OR NOT v_product.is_available OR (
+          v_product.category_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM public.product_categories c WHERE c.id = v_product.category_id AND c.is_active
+          )
+        ) THEN
+          RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'สินค้าบางรายการปิดขายแล้ว กรุณาตรวจสอบตะกร้า';
+        END IF;
+        IF v_line.product_quantity > 99 OR v_product.stock_quantity < v_line.product_quantity THEN
+          RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'สินค้าบางรายการมีสต็อกไม่พอ กรุณาลดจำนวน';
+        END IF;
+        INSERT INTO public.order_product_items (order_id, product_id, product_name, quantity, unit_price, note)
+        VALUES ((v_result->>'order_id')::uuid, v_product.id, v_product.name, v_line.quantity, v_product.price, v_line.note);
+        v_product_total := v_product_total + v_product.price * v_line.quantity;
+      END LOOP;
+
+      IF (v_result->>'total_amount')::numeric + v_product_total + v_delivery_fee > 100000 THEN
+        RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'ยอดออเดอร์เกินวงเงินต่อรายการ';
+      END IF;
+      UPDATE public.orders
+      SET total_amount = total_amount + v_product_total + v_delivery_fee,
+          tracking_token_hash = v_token_hash,
+          customer_name = coalesce(nullif(btrim(p_payload->>'customer_name'), ''), customer_name),
+          customer_phone = coalesce(nullif(btrim(p_payload->>'customer_phone'), ''), customer_phone),
+          delivery_address = CASE WHEN v_fulfillment = 'delivery' THEN btrim(p_payload->>'delivery_address') ELSE NULL END,
+          delivery_note = CASE WHEN v_fulfillment = 'delivery' THEN nullif(btrim(p_payload->>'delivery_note'), '') ELSE NULL END,
+          delivery_latitude = CASE WHEN v_fulfillment = 'delivery' THEN v_latitude ELSE NULL END,
+          delivery_longitude = CASE WHEN v_fulfillment = 'delivery' THEN v_longitude ELSE NULL END
+      WHERE id = (v_result->>'order_id')::uuid RETURNING * INTO STRICT v_order;
+
+      -- Existing triggers reserve all order items and capture their costs together.
+      INSERT INTO public.order_v5_requests (request_key, order_id, payload_hash, token_hash)
+      VALUES (v_key, v_order.id, v_payload_hash, v_token_hash);
+    EXCEPTION WHEN raise_exception THEN
+      RAISE EXCEPTION USING ERRCODE = 'P0326', MESSAGE = 'สั่งซื้อไม่ได้ กรุณาตรวจสอบสินค้า สต็อก และช่องทางชำระเงิน';
+    END;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true, 'order_id', v_order.id, 'order_number', v_order.order_number,
+    'total_amount', v_order.total_amount, 'total_weight', v_order.total_weight,
+    'payment_method', v_order.payment_method, 'payment_status', v_order.payment_status,
+    'order_status', v_order.order_status, 'tracking_token', v_token,
+    'waiting_for_acceptance', v_order.accepted_at IS NULL AND v_order.order_status = 'pending'
+  );
+END;
+$function$
+
