@@ -698,6 +698,8 @@ function App() {
     if (!db || submitLock.current) return;
     if (!pending && invalidCart) return;
     if(!pending&&fulfillment==='delivery'){
+      if(customerDetails.name.trim().length<2)return setNotice('กรุณากรอกชื่อผู้สั่งอย่างน้อย 2 ตัวอักษร');
+      if(!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim()))return setNotice('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
       if(!customerDetails.address.trim())return setNotice('กรุณาระบุที่อยู่จัดส่ง');
       if(customerDetails.latitude==null||customerDetails.longitude==null)return setNotice('กรุณาระบุตำแหน่ง GPS ก่อนสั่งจัดส่ง');
     }
@@ -1370,11 +1372,11 @@ function App() {
               <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>{setFulfillment(v);if(v==='delivery'&&paymentMethod==='cash')setPaymentMethod('cod');}}>{l}</button>)}</div>
               <section className="checkout-details">
                 <h3>ข้อมูลผู้สั่ง</h3>
-                <label>ชื่อ<input maxLength={100} value={customerDetails.name} onChange={e=>setCustomerDetails(old=>({...old,name:e.target.value}))}/></label>
-                <label>เบอร์โทรศัพท์<input inputMode="tel" maxLength={30} value={customerDetails.phone} onChange={e=>setCustomerDetails(old=>({...old,phone:e.target.value}))}/></label>
+                <label>ชื่อ{fulfillment==='delivery'&&' (จำเป็น)'}<input required={fulfillment==='delivery'} maxLength={100} value={customerDetails.name} onChange={e=>setCustomerDetails(old=>({...old,name:e.target.value}))}/></label>
+                <label>เบอร์โทรศัพท์{fulfillment==='delivery'&&' (จำเป็น)'}<input required={fulfillment==='delivery'} inputMode="tel" maxLength={30} value={customerDetails.phone} onChange={e=>setCustomerDetails(old=>({...old,phone:e.target.value}))}/></label>
                 {fulfillment==='delivery'&&<>
                   <h3>ข้อมูลจัดส่ง</h3>
-                  <label>ที่อยู่จัดส่ง<textarea maxLength={500} value={customerDetails.address} onChange={e=>setCustomerDetails(old=>({...old,address:e.target.value}))}/></label>
+                  <label>ที่อยู่ / ชื่อสถานที่ / จุดสังเกต<textarea required maxLength={500} value={customerDetails.address} onChange={e=>setCustomerDetails(old=>({...old,address:e.target.value}))}/></label>
                   <label>หมายเหตุจัดส่ง<textarea maxLength={500} value={customerDetails.note} onChange={e=>setCustomerDetails(old=>({...old,note:e.target.value}))}/></label>
                   <button type="button" disabled={gpsBusy} onClick={captureDeliveryLocation}>{gpsBusy?'กำลังอ่าน GPS…':'ระบุตำแหน่ง GPS'}</button>
                   {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
@@ -1388,7 +1390,7 @@ function App() {
                {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
+                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(customerDetails.name.trim().length<2||!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
                 onClick={submitOrder}
               >
                 {submitting

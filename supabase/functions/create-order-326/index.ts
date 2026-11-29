@@ -123,6 +123,26 @@ Deno.serve(async (req) => {
   return reply({ error: "Invalid payment method" }, 400, origin);
 }
 
+    if (payload.fulfillment_type === "delivery") {
+      const name = typeof payload.customer_name === "string" ? payload.customer_name.trim() : "";
+      const phone = typeof payload.customer_phone === "string" ? payload.customer_phone.trim() : "";
+      const address = typeof payload.delivery_address === "string" ? payload.delivery_address.trim() : "";
+      const latitude = Number(payload.delivery_latitude);
+      const longitude = Number(payload.delivery_longitude);
+      if (name.length < 2 || name.length > 100) {
+        return reply({ error: "กรุณากรอกชื่อผู้สั่ง 2 ถึง 100 ตัวอักษร" }, 400, origin);
+      }
+      if (!/^\+?[0-9\s().-]{8,30}$/.test(phone)) {
+        return reply({ error: "กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง" }, 400, origin);
+      }
+      if (!address || address.length > 500) {
+        return reply({ error: "กรุณาระบุที่อยู่ ชื่อสถานที่ หรือจุดสังเกต" }, 400, origin);
+      }
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        return reply({ error: "กรุณาระบุพิกัด GPS ที่ถูกต้อง" }, 400, origin);
+      }
+    }
+
     if (
       typeof payload.idempotency_key !== "string" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i

@@ -254,6 +254,7 @@ function CatalogForm({kind,row,data,db,run,close}) {
 }
 function Categories({data,db,run}) {
   const [record,setRecord]=useState({name:''});
+  const ordered=[...data.product_categories].sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)||a.name.localeCompare(b.name,'th'));
   const save=(event)=>{
     event.preventDefault();
     const name=record.name.trim();
@@ -263,9 +264,27 @@ function Categories({data,db,run}) {
       setRecord({name:''});
     });
   };
+  const reorder=(index,step)=>run(async()=>{
+    const next=index+step;
+    if(next<0||next>=ordered.length)return;
+    const rows=[...ordered];[rows[index],rows[next]]=[rows[next],rows[index]];
+    for(let i=0;i<rows.length;i++)await check(db.from('product_categories').update({sort_order:i+1}).eq('id',rows[i].id));
+  });
+  const removeUnused=(category)=>run(async()=>{
+    const [products,ingredients,resources]=await Promise.all([
+      db.from('products').select('id',{count:'exact',head:true}).eq('category_id',category.id),
+      db.from('ingredients').select('id',{count:'exact',head:true}).eq('category_id',category.id),
+      db.from('inventory_resources').select('id',{count:'exact',head:true}).eq('category_id_328',category.id)
+    ]);
+    if(products.error)throw products.error;if(ingredients.error)throw ingredients.error;if(resources.error)throw resources.error;
+    if((products.count||0)+(ingredients.count||0)+(resources.count||0)>0)throw Error('หมวดหมู่นี้ยังมีสินค้า/วัตถุดิบใช้อยู่ ให้ซ่อนหมวดหมู่แทนการลบ');
+    if(!window.confirm(`ลบหมวดหมู่ “${category.name}” ที่ไม่ได้ใช้งานหรือไม่?`))return;
+    await check(db.from('product_categories').delete().eq('id',category.id));
+  });
   return <details className="finance-section"><summary>จัดการหมวดหมู่</summary>
+    <p>หมวดหมู่สินค้าและวัตถุดิบเรียงตามลำดับร้านกำหนด หมวดที่ใช้อยู่จะซ่อนได้โดยไม่กระทบประวัติ</p>
     <form className="stock-form" onSubmit={save}><label>ชื่อหมวดหมู่<input required maxLength={200} value={record.name} onChange={e=>setRecord({...record,name:e.target.value})}/></label><button>{record.id?'บันทึกชื่อหมวดหมู่':'เพิ่มหมวดหมู่'}</button>{record.id&&<button type="button" onClick={()=>setRecord({name:''})}>ยกเลิกแก้ไข</button>}</form>
-    {data.product_categories.map(c=><p key={c.id}>{c.name} {!c.is_active&&'· เก็บเข้าประวัติ'} <button type="button" onClick={()=>setRecord(c)}>แก้ไขชื่อ</button> <button type="button" onClick={()=>run(()=>check(db.from('product_categories').update({is_active:!c.is_active}).eq('id',c.id)))}>{c.is_active?'เก็บเข้าประวัติ':'เปิดใช้'}</button></p>)}
+    {ordered.map((c,index)=><p key={c.id}>{c.name} {!c.is_active&&'· ซ่อนอยู่'} <button type="button" onClick={()=>setRecord(c)}>แก้ไขชื่อ</button> <button type="button" disabled={index===0} onClick={()=>reorder(index,-1)}>ขึ้น</button> <button type="button" disabled={index===ordered.length-1} onClick={()=>reorder(index,1)}>ลง</button> <button type="button" onClick={()=>run(()=>check(db.from('product_categories').update({is_active:!c.is_active}).eq('id',c.id)))}>{c.is_active?'ซ่อนหมวดหมู่':'เปิดแสดง'}</button> <button type="button" onClick={()=>removeUnused(c)}>ลบ (เฉพาะที่ไม่ใช้)</button></p>)}
   </details>;
 }
 const historyColumns=['วันเวลา (ไทย)','รายการ','ประเภท','จำนวนเปลี่ยนแปลง','ก่อน','หลัง','ต้นทุนต่อหน่วยหลัก','ล็อต','ออเดอร์','ผู้ดำเนินการ','หมายเหตุ'];
