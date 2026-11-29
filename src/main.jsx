@@ -71,6 +71,23 @@ function App() {
   const [paymentMethod,setPaymentMethod] = useState('cash');
   const [fulfillment,setFulfillment]=useState('pickup');
   const [codType,setCodType]=useState('cash');
+  const [customerDetails,setCustomerDetails]=useState({name:'',phone:'',address:'',note:'',latitude:null,longitude:null});
+  const [gpsBusy,setGpsBusy]=useState(false);
+  const [deliverySettings,setDeliverySettings]=useState({fee:0,chat:false,reviews:false});
+  useEffect(()=>{
+    if(!db)return;
+    db.from('shop_settings').select('delivery_fee,chat_enabled,reviews_enabled').eq('id',1).maybeSingle()
+      .then(({data})=>{if(data)setDeliverySettings({fee:Number(data.delivery_fee)||0,chat:data.chat_enabled===true,reviews:data.reviews_enabled===true});});
+  },[]);
+  function captureDeliveryLocation(){
+    if(!navigator.geolocation)return setNotice('อุปกรณ์นี้ไม่รองรับการระบุตำแหน่ง GPS');
+    setGpsBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      ({coords})=>{setCustomerDetails(old=>({...old,latitude:coords.latitude,longitude:coords.longitude}));setGpsBusy(false);},
+      ()=>{setNotice('รับพิกัดไม่ได้ กรุณาอนุญาตตำแหน่ง GPS แล้วลองใหม่');setGpsBusy(false);},
+      {enableHighAccuracy:true,timeout:15000,maximumAge:0}
+    );
+  }
   const [codBusy,setCodBusy]=useState(false);
   async function payCod(h,retry){
     if(codBusy || uploading || pending || payment) return;
@@ -656,6 +673,10 @@ function App() {
     if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
     if (!pending && invalidCart) return;
+    if(!pending&&fulfillment==='delivery'){
+      if(!customerDetails.address.trim())return setNotice('กรุณาระบุที่อยู่จัดส่ง');
+      if(customerDetails.latitude==null||customerDetails.longitude==null)return setNotice('กรุณาระบุตำแหน่ง GPS ก่อนสั่งจัดส่ง');
+    }
     submitLock.current=true; setSubmitting(true);
     try {
       const payload = pending || {
@@ -664,6 +685,14 @@ function App() {
         acceptance_required:true,
         payment_method:paymentMethod,
         fulfillment_type:fulfillment,
+        customer_name:customerDetails.name.trim(),
+        customer_phone:customerDetails.phone.trim(),
+        ...(fulfillment==='delivery'?{
+          delivery_address:customerDetails.address.trim(),
+          delivery_note:customerDetails.note.trim(),
+          delivery_latitude:customerDetails.latitude,
+          delivery_longitude:customerDetails.longitude
+        }:{}),
         ...(paymentMethod==='cod'?{cod_payment_type:codType}:{}),
         bowls:[...bowls.map(b=>b.payload),...(cart.length?[currentBowl()]:[])],
         ...(hasProducts ? {products:productLines.map(({product,quantity,note})=>({product_id:product.id,quantity,note:note.trim()}))} : {})
@@ -999,6 +1028,7 @@ function App() {
                 {waiting && <p>กรุณารอร้านตอบรับก่อนชำระเงิน</p>}
                 {!waiting && o.accepted_at && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
                 {o.payment_method==='cod' && o.cod_payment_type==='promptpay' && (delivery?status==='arrived':status==='ready') && ['pending','rejected'].includes(o.payment_status) && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payCod(h,o.payment_status==='rejected')}>{o.payment_status==='rejected'?'ส่งสลิปใหม่':'ชำระผ่าน QR Code ปลายทาง'}</button>}
+                {(deliverySettings.chat||deliverySettings.reviews)&&<OrderInteractions db={db} history={h} order={o} chatEnabled={deliverySettings.chat} reviewsEnabled={deliverySettings.reviews}/>}
                 {cancelled && <div role="status" style={{padding:20,border:'2px solid #dc2626',borderRadius:12,textAlign:'center',background:'#fff5f5',color:'#991b1b'}}><h2>✕ ออเดอร์ถูกยกเลิก</h2><strong>{o.order_number}</strong>{o.cancelled_by==='shop' && <p>ร้านไม่สามารถรับออเดอร์ของคุณได้</p>}<p>เหตุผล: {o.cancellation_reason||'ไม่ระบุ'}</p>{o.payment_status==='pending' && <strong>ไม่ต้องชำระเงิน</strong>}</div>}
                 {cancelled?null:index<0?<p>สถานะ: {status==='cancelled'?'ยกเลิกแล้ว':status}</p>:steps.map(([key,label],i)=>{
                   const done=i<index||status==='completed';
@@ -1302,12 +1332,26 @@ function App() {
               {salesConfig?.weighted_sales && hasBowls && <button disabled={invalidSpice || invalidSauces || !cart.length || cart.length>40 || bowls.length>=9 || (method==='soup'&&!soup)} onClick={()=>{addBowl();setCategory('mala');}}>+ เพิ่มถ้วยถัดไป</button>}
               {!formatAllowed && cartCount>0 && <p role="status">ร้านยังไม่เปิดขายในรูปแบบที่เลือก กรุณาปรับรายการในตะกร้า</p>}
               <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>{setFulfillment(v);if(v==='delivery'&&paymentMethod==='cash')setPaymentMethod('cod');}}>{l}</button>)}</div>
+              <section className="checkout-details">
+                <h3>ข้อมูลผู้สั่ง</h3>
+                <label>ชื่อ<input maxLength={100} value={customerDetails.name} onChange={e=>setCustomerDetails(old=>({...old,name:e.target.value}))}/></label>
+                <label>เบอร์โทรศัพท์<input inputMode="tel" maxLength={30} value={customerDetails.phone} onChange={e=>setCustomerDetails(old=>({...old,phone:e.target.value}))}/></label>
+                {fulfillment==='delivery'&&<>
+                  <h3>ข้อมูลจัดส่ง</h3>
+                  <label>ที่อยู่จัดส่ง<textarea maxLength={500} value={customerDetails.address} onChange={e=>setCustomerDetails(old=>({...old,address:e.target.value}))}/></label>
+                  <label>หมายเหตุจัดส่ง<textarea maxLength={500} value={customerDetails.note} onChange={e=>setCustomerDetails(old=>({...old,note:e.target.value}))}/></label>
+                  <button type="button" disabled={gpsBusy} onClick={captureDeliveryLocation}>{gpsBusy?'กำลังอ่าน GPS…':'ระบุตำแหน่ง GPS'}</button>
+                  {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
+                  {customerDetails.latitude==null&&<p role="status">ต้องระบุตำแหน่ง GPS สำหรับออเดอร์จัดส่ง</p>}
+                  <p>ค่าจัดส่งตามที่ร้านกำหนด {money(deliverySettings.fee)} บาท</p>
+                </>}
+              </section>
                <h3>เลือกวิธีชำระเงิน</h3>
               <div className="choices"><button disabled={fulfillment==='delivery'||!paymentChannels?.cash_enabled} className={paymentMethod==='cash'?'active':''} onClick={()=>setPaymentMethod('cash')}>ชำระเงินสดที่ร้าน</button><button disabled={!paymentChannels?.qr_enabled} className={paymentMethod==='promptpay'?'active':''} onClick={()=>setPaymentMethod('promptpay')}>ชำระผ่าน QR Code</button><button disabled={!paymentChannels?.cash_enabled&&!paymentChannels?.qr_enabled} className={paymentMethod==='cod'?'active':''} onClick={()=>setPaymentMethod('cod')}>ชำระเงินปลายทาง</button></div>
                {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!channelAllowed||invalidCart||submitting||!!pending}
+                disabled={!channelAllowed||invalidCart||submitting||!!pending||(fulfillment==='delivery'&&(!customerDetails.address.trim()||customerDetails.latitude==null))}
                 onClick={submitOrder}
               >
                 {submitting
@@ -1446,7 +1490,7 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>
                   {owner&&<><button style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['store-settings','ตั้งค่าร้าน'],['reviews','รีวิว']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   <button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
@@ -1455,7 +1499,7 @@ function App() {
                   </button>
                 </div>
 
-                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -2046,6 +2090,50 @@ function PosCustomerDisplay(){
  useEffect(()=>{let alive=true;setAdQr('');if(ad?.qr&&safeMedia(ad.link))QRCode.toDataURL(safeMedia(ad.link),{width:180,margin:4}).then(v=>{if(alive)setAdQr(v);}).catch(()=>{});return()=>{alive=false;};},[ad?.link,ad?.qr]);
  const live=bill&&now-last<5000,success=live&&bill.online&&bill.status==='paid',idle=!live||(!bill.orderNumber&&!bill.items.length)||(success&&cfg.auto&&paidAt&&now-paidAt>=cfg.seconds*1000),fmt=n=>(Number(n)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}),light=cfg.layout==='light',color=/^#[0-9a-f]{6}$/i.test(cfg.color)?cfg.color:'#a71920';
  return <main style={{minHeight:'100vh',fontSize:cfg.fontScale+'%',maxWidth:cfg.ratio==='auto'?'100%':`min(100%, calc(100vh * ${cfg.ratio}))`,margin:'auto',background:light?'#fff':'#171717',color:light?'#222':'#fff',padding:'clamp(16px,3vw,40px)',boxSizing:'border-box'}}><header style={{display:'flex',alignItems:'center',gap:16,justifyContent:cfg.logoPosition==='center'?'center':cfg.logoPosition==='right'?'flex-end':'flex-start',flexDirection:cfg.logoPosition==='right'?'row-reverse':'row',background:color,color:'#fff',padding:16,borderRadius:12}}>{safeMedia(cfg.logo)&&<img src={safeMedia(cfg.logo)} alt="โลโก้" width={cfg.logoSize}/>}<h1>{cfg.name}</h1><button type="button" onClick={()=>document.fullscreenElement?document.exitFullscreen?.():document.documentElement.requestFullscreen?.().catch(()=>{})}>เต็มจอ</button></header>{idle?<section style={{textAlign:cfg.textPosition}}><h1>{cfg.welcome}</h1>{ad&&<div style={{position:'relative',overflow:'hidden',height:'65vh',display:'grid',placeItems:'center'}}><a style={{width:'100%',height:'100%',display:'grid',placeItems:'center'}} href={safeMedia(ad.link)||undefined} target="_blank" rel="noopener noreferrer">{ad.type==='video'?<video key={ad.url} src={safeMedia(ad.url)} autoPlay muted loop playsInline style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>:<img src={safeMedia(ad.url)} alt={ad.name} style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>}</a>{adQr&&<div style={{position:'absolute',top:cfg.adQrPosition.startsWith('top')?8:undefined,bottom:cfg.adQrPosition.startsWith('top')?undefined:8,left:cfg.adQrPosition.endsWith('left')?8:cfg.adQrPosition==='center'?'50%':undefined,right:cfg.adQrPosition.endsWith('right')?8:undefined,transform:cfg.adQrPosition==='center'?'translateX(-50%)':undefined,width:cfg.adQrSize+'%',maxWidth:'40vh',background:'white',color:'#222',padding:6,textAlign:'center'}}><img src={adQr} alt="QR ลิงก์โฆษณา" style={{width:'100%'}}/><small>{cfg.adQrLabel}</small></div>}</div>}{!live&&<p>รอเชื่อมต่อเคาน์เตอร์</p>}<p>{cfg.ticker}</p></section>:<><p>{bill.orderNumber||'ตะกร้าทดลอง'} {cfg.cashier&&bill.cashierName?' · ผู้คิดเงิน: '+bill.cashierName:''}</p><div style={{display:'grid',gridTemplateColumns:cfg.layout==='focus'?'1fr':'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:24}}><section style={{maxHeight:'70vh',overflow:'auto'}}>{cfg.details&&bill.bowls?.length?bill.bowls.map(b=><article key={b.id} style={{padding:12,borderBottom:'1px solid #888'}}><h2>ชามที่ {b.bowl_number}</h2><p>{b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</p>{(bill.details||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>{x.ingredient_name} {x.weight_grams} กรัม — {Number(x.price).toFixed(2)} บาท</p>)}{(bill.sauces||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>น้ำจิ้ม: {x.sauce_name||'ปรุงเอง'} · {Number(x.price).toFixed(2)} บาท</p>)}<p>{b.bowl_note}</p><strong>{b.total_weight} กรัม · {Number(b.total_amount).toFixed(2)} บาท</strong></article>):bill.items.map((x,i)=><p key={i}>{x.name} × {x.qty} — {fmt(x.amount)} บาท</p>)}{(bill.products||[]).map((x,i)=><p key={i}>{x.product_name} × {x.quantity} — {(Number(x.unit_price)*x.quantity).toFixed(2)} บาท</p>)}</section><section style={{textAlign:'center',padding:24,borderRadius:16,background:success?'#14532d':color,color:'white'}}><h2>{success?'ชำระเงินสำเร็จ':'ยอดชำระ'}</h2><strong style={{fontSize:`clamp(32px,7vw,${cfg.totalSize}px)`}}>{fmt(bill.total)} บาท</strong>{success?<h2>{cfg.thanks}</h2>:<>{bill.status==='pending'&&bill.qr&&<div><img src={bill.qr} alt="QR PromptPay" style={{width:`min(${cfg.payQrSize}px,100%)`,background:'white'}}/><p>สแกนชำระเงิน</p></div>}<p>{bill.status==='reviewing'?'รอตรวจสอบสลิป':bill.online?'รอชำระเงิน':'ทดลอง ไม่รับเงินจริง'}</p>{bill.paid!=null&&<p>รับ {fmt(bill.paid)} บาท · {bill.paid>=bill.total?'ทอน':'ขาด'} {fmt(Math.abs(bill.paid-bill.total))} บาท</p>}</>}</section></div></>}</main>;
+}
+
+function ReviewManagementPanel({db}){
+ const [reviews,setReviews]=useState([]),[replies,setReplies]=useState({}),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ async function load(){const {data,error}=await db.from('order_reviews').select('id,order_id,rating,comment,owner_reply,hidden_at,created_at').order('created_at',{ascending:false}).limit(200);if(error)setNotice(error.message);else{setReviews(data||[]);setReplies(Object.fromEntries((data||[]).map(x=>[x.id,x.owner_reply||''])));}}
+ useEffect(()=>{load();},[]);
+ async function save(review,hidden){setBusy(true);setNotice('');try{const {data,error}=await db.rpc('manage_order_review',{p_review_id:review.id,p_reply:replies[review.id]||null,p_hidden:hidden});if(error||data!==true)throw error||new Error('บันทึกไม่สำเร็จ');await load();setNotice('บันทึกรีวิวแล้ว');}catch(e){setNotice(e.message);}finally{setBusy(false);}}
+ return <section className="panel"><h2>รีวิวจากออเดอร์</h2><button type="button" onClick={load}>โหลดรีวิว</button>{reviews.map(item=><article className="review-card" key={item.id}><p>คะแนน {item.rating} ดาว · {new Date(item.created_at).toLocaleString('th-TH')}</p><p>ออเดอร์ {item.order_id.slice(0,8)}</p><p>{item.comment||'ไม่มีข้อความ'}</p><label>ตอบกลับ<textarea maxLength={1000} value={replies[item.id]||''} onChange={e=>setReplies(old=>({...old,[item.id]:e.target.value}))}/></label><button disabled={busy} onClick={()=>save(item,!!item.hidden_at)}>บันทึกคำตอบ</button><button disabled={busy} onClick={()=>save(item,!item.hidden_at)}>{item.hidden_at?'แสดงรีวิว':'ซ่อนรีวิว'}</button></article>)}{!reviews.length&&<p>ยังไม่มีรีวิว</p>}<p role="status">{notice}</p></section>;
+}
+
+function OrderInteractions({db,history,order,chatEnabled,reviewsEnabled}){
+ const [messages,setMessages]=useState([]),[message,setMessage]=useState(''),[comment,setComment]=useState(''),[rating,setRating]=useState(5),[deliveryRating,setDeliveryRating]=useState(5),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const completed=order.order_status==='completed';
+ useEffect(()=>{if(!chatEnabled)return;let alive=true;async function load(){const {data,error}=await db.rpc('list_customer_chat_messages',{p_order_id:history.id,p_tracking_token:history.token});if(alive&&!error)setMessages(Array.isArray(data)?data:[]);}load();const timer=setInterval(load,7000);return()=>{alive=false;clearInterval(timer);};},[db,history.id,history.token,chatEnabled]);
+ async function send(){if(busy||!message.trim())return;setBusy(true);setNotice('');try{const {data,error}=await db.rpc('send_customer_chat_message',{p_order_id:history.id,p_tracking_token:history.token,p_message:message.trim()});if(error||data!==true)throw error||new Error('ส่งข้อความไม่สำเร็จ');setMessage('');const result=await db.rpc('list_customer_chat_messages',{p_order_id:history.id,p_tracking_token:history.token});if(!result.error)setMessages(Array.isArray(result.data)?result.data:[]);}catch(e){setNotice(e.message);}finally{setBusy(false);}}
+ async function submitReview(){if(busy)return;setBusy(true);setNotice('');try{const {data,error}=await db.rpc('submit_order_review',{p_order_id:history.id,p_tracking_token:history.token,p_rating:rating,p_comment:comment});if(error||data!==true)throw error||new Error('ส่งรีวิวไม่สำเร็จ');setNotice('ส่งรีวิวแล้ว ขอบคุณค่ะ');}catch(e){setNotice(e.message);}finally{setBusy(false);}}
+ return <section className="order-interactions">{chatEnabled&&<details><summary>แชทกับร้าน</summary><div className="order-chat-messages">{messages.map(item=><p className={'chat-'+item.sender_type} key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'คุณ'}</b> {item.message}</p>)}{!messages.length&&<p>เริ่มส่งข้อความถึงร้าน</p>}</div><label>ข้อความ<textarea maxLength={1000} value={message} onChange={e=>setMessage(e.target.value)}/></label><button type="button" disabled={busy||!message.trim()} onClick={send}>ส่งข้อความ</button></details>}{reviewsEnabled&&completed&&<details><summary>รีวิวออเดอร์</summary><label>คะแนนร้านและอาหาร<select value={rating} onChange={e=>setRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>{order.fulfillment_type==='delivery'&&<p>คะแนนนี้จะรวมถึงพนักงานจัดส่งที่ได้รับมอบหมาย</p>}<label>ข้อความรีวิว<textarea maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/></label><button type="button" disabled={busy} onClick={submitReview}>ส่งรีวิว</button></details>}<p role="status">{notice}</p></section>;
+}
+
+function StoreSettingsPanel({db}){
+ const [settings,setSettings]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ useEffect(()=>{let alive=true;db.from('shop_settings').select('*').eq('id',1).maybeSingle().then(({data,error})=>{if(!alive)return;if(error)setMessage('โหลดการตั้งค่าไม่สำเร็จ: '+error.message);else if(!data)setMessage('ยังไม่มีแถวการตั้งค่าร้าน กรุณาเตรียมค่าเริ่มต้นผ่านผู้ดูแลฐานข้อมูล');else setSettings(data);});return()=>{alive=false;};},[db]);
+ const change=(key,value)=>setSettings(old=>({...old,[key]:value}));
+ async function save(event){event.preventDefault();if(busy||!settings)return;setBusy(true);setMessage('');try{
+   const theme=typeof settings.store_theme==='string'?JSON.parse(settings.store_theme):settings.store_theme;
+   const hours=typeof settings.opening_hours==='string'?JSON.parse(settings.opening_hours):settings.opening_hours;
+   const print=typeof settings.print_settings==='string'?JSON.parse(settings.print_settings):settings.print_settings;
+   if(!theme||typeof theme!=='object'||Array.isArray(theme)||!hours||typeof hours!=='object'||Array.isArray(hours)||!print||typeof print!=='object'||Array.isArray(print))throw new Error('ธีม เวลาเปิด–ปิด และการพิมพ์ต้องเป็น JSON object');
+   const values={shop_name:settings.shop_name,logo_url:settings.logo_url||null,price_per_100g:Number(settings.price_per_100g),delivery_fee:Number(settings.delivery_fee),require_delivery_proof:settings.require_delivery_proof,chat_enabled:settings.chat_enabled,reviews_enabled:settings.reviews_enabled,promotions_enabled:settings.promotions_enabled,opening_hours:hours,store_theme:theme,print_settings:print};
+   if(!values.shop_name?.trim()||!Number.isFinite(values.price_per_100g)||values.price_per_100g<=0||!Number.isFinite(values.delivery_fee)||values.delivery_fee<0)throw new Error('ตรวจสอบชื่อร้าน ราคา และค่าจัดส่ง');
+   const {data,error}=await db.from('shop_settings').update(values).eq('id',1).select('id').maybeSingle();if(error||!data)throw error||new Error('ไม่มีสิทธิ์แก้ไขการตั้งค่า');setMessage('บันทึกการตั้งค่าร้านแล้ว');
+  }catch(error){setMessage('บันทึกไม่สำเร็จ: '+error.message);}finally{setBusy(false);}}
+ const jsonField=(key,label)=> <label>{label}<textarea rows={5} value={typeof settings[key]==='string'?settings[key]:JSON.stringify(settings[key]||{},null,2)} onChange={event=>change(key,event.target.value)} spellCheck="false"/></label>;
+ return <section className="panel"><h2>ตั้งค่าร้านและการแสดงผล</h2><p>แก้ไขได้เฉพาะค่าร้านที่มีอยู่ในฐานข้อมูล การบันทึกใช้สิทธิ์เจ้าของร้าน</p>{settings&&<form onSubmit={save} className="store-settings-form">
+   <label>ชื่อร้าน<input maxLength={120} value={settings.shop_name||''} onChange={e=>change('shop_name',e.target.value)}/></label>
+   <label>URL โลโก้ (HTTPS)<input type="url" value={settings.logo_url||''} onChange={e=>change('logo_url',e.target.value)}/></label>
+   <label>ราคาหม่าล่าต่อ 100 กรัม<input type="number" min="0.01" step="0.01" value={settings.price_per_100g} onChange={e=>change('price_per_100g',e.target.value)}/></label>
+   <label>ค่าจัดส่งมาตรฐาน<input type="number" min="0" step="0.01" value={settings.delivery_fee} onChange={e=>change('delivery_fee',e.target.value)}/></label>
+   {['require_delivery_proof','chat_enabled','reviews_enabled','promotions_enabled'].map((key,i)=><label className="store-setting-toggle" key={key}><input type="checkbox" checked={settings[key]===true} onChange={e=>change(key,e.target.checked)}/>{['บังคับพนักงานแนบหลักฐานส่งของ','เปิดแชทออเดอร์','เปิดรีวิว','เปิดโปรโมชั่น'][i]}</label>)}
+   {jsonField('opening_hours','เวลาเปิด–ปิดและวันหยุด (JSON)')}
+   {jsonField('store_theme','ธีมและสีร้าน (JSON)')}
+   {jsonField('print_settings','ตั้งค่าใบเสร็จและใบครัว (JSON)')}
+   <button className="primary" disabled={busy}>{busy?'กำลังบันทึก…':'บันทึกการตั้งค่าร้าน'}</button>
+  </form>}<p role="status">{message}</p></section>;
 }
 
 function PaymentConfigurationPanel(){
