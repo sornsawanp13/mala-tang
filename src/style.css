@@ -115,3 +115,9 @@
 .checkout-details textarea,.store-settings-form textarea{width:100%;box-sizing:border-box;min-height:76px}
 .store-setting-toggle{display:flex!important;align-items:center;gap:10px}
 .store-setting-toggle input{width:auto}
+.order-interactions,.order-chat-staff{margin-top:14px;padding:12px;border:1px solid #ead8d8;border-radius:12px;background:#fffafa}
+.order-chat-messages{max-height:220px;overflow:auto;padding:8px}
+.order-chat-messages p{padding:8px;margin:6px 0;background:#fff;border-radius:8px}
+.order-chat-messages .chat-customer{margin-left:10%}
+.order-chat-messages .chat-staff{margin-right:10%;background:#fff0f0}
+.review-card{padding:12px;margin:10px 0;border:1px solid #ead8d8;border-radius:10px;background:#fff}
