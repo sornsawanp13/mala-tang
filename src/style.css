@@ -103,3 +103,5 @@
 .stock-normal { background: #e7f6ed; color: #145733; }
 .stock-split { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr); gap: 12px; }
 @media (max-width: 620px) { .stock-split { grid-template-columns: minmax(0,1fr); } }
+.menu-jump{display:inline-flex;align-items:center;min-height:40px;padding:7px 14px;border:1px solid #a71920;border-radius:30px;background:#a71920;color:#fff;text-decoration:none;font-weight:600}
+.menu-jump:focus-visible{outline:3px solid #f5c453;outline-offset:2px}

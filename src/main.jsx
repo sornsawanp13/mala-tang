@@ -1013,40 +1013,8 @@ function App() {
               <button aria-pressed={category==='all'} className={category==='all'?'active':''} onClick={()=>setCategory('all')}>ทั้งหมด</button>
               {salesConfig?.weighted_sales && <button aria-pressed={category==='mala'} className={category==='mala'?'active':''} onClick={()=>setCategory('mala')}>หม่าล่าชั่งน้ำหนัก</button>}
               {productsEnabled && productCategories.map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
+              {productsEnabled && category==='all' && <a className="menu-jump" href="#unit-menu">ไปเมนูเพิ่มเติม ↓</a>}
             </nav>}
-            {productsEnabled && category!=='mala' && <section className="unit-menu">
-              <h2>สินค้าขายเป็นชิ้น</h2>
-              {visibleProductGroups.map(group => <section key={group.id} className="unit-menu-group">
-                <h3>{group.name}</h3>
-                <div className="unit-menu-grid">
-                  {group.products.map(product => {
-                    const note = productNotes[product.id] || '';
-                    const line = productCart.find(item => item.product.id === product.id && item.note.trim() === note.trim());
-                    const quantity = line?.quantity || 0;
-                    return <article className="unit-card" key={product.id}>
-                      {salesConfig.show_images && product.image_url && <img className="unit-card-image" src={product.image_url} alt="" loading="lazy" onError={event=>{event.currentTarget.hidden=true;}}/>}
-                      <div className="unit-card-content">
-                        <h4>{product.name}</h4>
-                        <p className="unit-card-price"><b>{money(product.price)} บาท</b> / {product.unit_name || 'ชิ้น'}</p>
-                        <label className="unit-note-label">หมายเหตุ
-                          <input aria-label={'หมายเหตุสำหรับ '+product.name} maxLength={200} value={note}
-                            placeholder="เช่น ไม่ใส่น้ำแข็ง"
-                            onChange={event=>{const value=event.target.value;setProductNotes(current=>({...current,[product.id]:value}));}}/>
-                        </label>
-                        <div className="unit-quantity">
-                          <button type="button" aria-label={'ลดจำนวน '+product.name} disabled={!quantity} onClick={()=>changeProduct(product,-1,note)}>−</button>
-                          <output aria-label={'จำนวน '+product.name}>{quantity}</output>
-                          <button type="button" aria-label={'เพิ่มจำนวน '+product.name} disabled={product.sold_out || productQuantity(productCart,product.id)>=99 || (!line && productCart.length>=40)}
-                            onClick={()=>changeProduct(product,1,note)}>+</button>
-                        </div>
-                        {product.sold_out && <small>สินค้าหมด</small>}
-                      </div>
-                    </article>;
-                  })}
-                </div>
-              </section>)}
-              {!visibleProductGroups.length && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
-            </section>}
             {salesConfig?.weighted_sales && (category==='all'||category==='mala') && <>
             <h2>ถ้วยที่ {bowls.length+1} · เลือกวัตถุดิบ</h2>
             <p className="sub">
@@ -1206,6 +1174,39 @@ function App() {
             )}
 
             </>}
+            {productsEnabled && category!=='mala' && <section id="unit-menu" className="unit-menu">
+              <h2>สินค้าขายเป็นชิ้น</h2>
+              {visibleProductGroups.map(group => <section key={group.id} className="unit-menu-group">
+                <h3>{group.name}</h3>
+                <div className="unit-menu-grid">
+                  {group.products.map(product => {
+                    const note = productNotes[product.id] || '';
+                    const line = productCart.find(item => item.product.id === product.id && item.note.trim() === note.trim());
+                    const quantity = line?.quantity || 0;
+                    return <article className="unit-card" key={product.id}>
+                      {salesConfig.show_images && product.image_url && <img className="unit-card-image" src={product.image_url} alt="" loading="lazy" onError={event=>{event.currentTarget.hidden=true;}}/>}
+                      <div className="unit-card-content">
+                        <h4>{product.name}</h4>
+                        <p className="unit-card-price"><b>{money(product.price)} บาท</b> / {product.unit_name || 'ชิ้น'}</p>
+                        <label className="unit-note-label">หมายเหตุ
+                          <input aria-label={'หมายเหตุสำหรับ '+product.name} maxLength={200} value={note}
+                            placeholder="เช่น ไม่ใส่น้ำแข็ง"
+                            onChange={event=>{const value=event.target.value;setProductNotes(current=>({...current,[product.id]:value}));}}/>
+                        </label>
+                        <div className="unit-quantity">
+                          <button type="button" aria-label={'ลดจำนวน '+product.name} disabled={!quantity} onClick={()=>changeProduct(product,-1,note)}>−</button>
+                          <output aria-label={'จำนวน '+product.name}>{quantity}</output>
+                          <button type="button" aria-label={'เพิ่มจำนวน '+product.name} disabled={product.sold_out || productQuantity(productCart,product.id)>=99 || (!line && productCart.length>=40)}
+                            onClick={()=>changeProduct(product,1,note)}>+</button>
+                        </div>
+                        {product.sold_out && <small>สินค้าหมด</small>}
+                      </div>
+                    </article>;
+                  })}
+                </div>
+              </section>)}
+              {!visibleProductGroups.length && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
+            </section>}
             <section className="panel cart">
               <h2>
                 🛒 ตะกร้าสินค้า ({cartCount})
