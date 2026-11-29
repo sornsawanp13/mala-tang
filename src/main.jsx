@@ -48,7 +48,8 @@ function App() {
   const [salesConfig,setSalesConfig]=useState(null);
   const [catalogError,setCatalogError]=useState(false);
   const [category,setCategory]=useState('all');
-  const [productCart,setProductCart]=useState({});
+  const [productCart,setProductCart]=useState([]);
+  const [productNotes,setProductNotes]=useState({});
   useEffect(()=>{
     if(!db)return;
     let active=true;
@@ -358,7 +359,7 @@ function App() {
 
   const catalog = salesConfig?.products || [];
   const productsEnabled = salesConfig?.product_sales && (salesConfig.product_only || salesConfig.mixed_sales);
-  const productLines = Object.values(productCart).map(line => ({
+  const productLines = productCart.map(line => ({
     ...line, product: catalog.find(product => product.id === line.product.id) || line.product
   }));
   const hasBowls = Boolean(cart.length || bowls.length);
@@ -369,15 +370,48 @@ function App() {
   const cartCount = cart.length + bowls.length + productCount;
   const productTotal = productLines.reduce((sum, line) => sum + Math.round(Number(line.product.price) * 100) * line.quantity, 0) / 100;
 
-  function changeProduct(product, delta) {
+  const productCategories = [
+    ...(salesConfig?.categories || []),
+    ...(catalog.some(product => !product.category_id) ? [{id:'uncategorized',name:'สินค้าอื่น ๆ'}] : [])
+  ];
+  const visibleProductGroups = productCategories
+    .filter(group => category === 'all' || group.id === category)
+    .map(group => ({
+      ...group,
+      products: catalog.filter(product => (product.category_id || 'uncategorized') === group.id)
+    }))
+    .filter(group => group.products.length);
+
+  function productQuantity(lines, productId) {
+    return lines.reduce((total,line) => total + (line.product.id === productId ? line.quantity : 0), 0);
+  }
+
+  function changeProduct(product, delta, note, lineId) {
+    const newId = delta > 0 ? crypto.randomUUID() : null;
     setProductCart(current => {
-      const quantity = (current[product.id]?.quantity || 0) + delta;
-      if (delta > 0 && (quantity > 99 || product.sold_out || (!current[product.id] && Object.keys(current).length >= 40))) return current;
-      if (quantity <= 0) {
-        const { [product.id]: removed, ...remaining } = current;
-        return remaining;
-      }
-      return { ...current, [product.id]: { product, quantity } };
+      const line = current.find(item => lineId ? item.id === lineId :
+        item.product.id === product.id && item.note.trim() === note.trim());
+      if (delta > 0 && (product.sold_out || productQuantity(current, product.id) >= 99 ||
+        (!line && current.length >= 40))) return current;
+      if (!line) return delta > 0 ? [...current, {id:newId,product,quantity:1,note:note.trim()}] : current;
+      if (line.quantity + delta <= 0) return current.filter(item => item.id !== line.id);
+      return current.map(item => item.id === line.id ? {...item,quantity:item.quantity + delta} : item);
+    });
+  }
+
+  function updateProductNote(id, note) {
+    setProductCart(current => current.map(line => line.id === id ? {...line,note} : line));
+  }
+
+  function finishProductNote(id) {
+    setProductCart(current => {
+      const line = current.find(item => item.id === id);
+      if (!line) return current;
+      const note = line.note.trim();
+      const matching = current.find(item => item.id !== id && item.product.id === line.product.id && item.note.trim() === note);
+      if (!matching) return current.map(item => item.id === id ? {...item,note} : item);
+      return current.filter(item => item.id !== matching.id)
+        .map(item => item.id === id ? {...item,note,quantity:item.quantity + matching.quantity} : item);
     });
   }
   const sauceEnabled = sauceSettings.is_enabled === true;
@@ -627,7 +661,7 @@ function App() {
         fulfillment_type:fulfillment,
         ...(paymentMethod==='cod'?{cod_payment_type:codType}:{}),
         bowls:[...bowls.map(b=>b.payload),...(cart.length?[currentBowl()]:[])],
-        ...(hasProducts ? {products:productLines.map(({product,quantity})=>({product_id:product.id,quantity}))} : {})
+        ...(hasProducts ? {products:productLines.map(({product,quantity,note})=>({product_id:product.id,quantity,note:note.trim()}))} : {})
       };
       sessionStorage.setItem('mala-v5-pending',JSON.stringify(payload)); setPending(payload);
       const endpoint = Object.hasOwn(payload, 'products') ? 'create-order-326' : 'create-order-v5';
@@ -637,7 +671,7 @@ function App() {
         setPending(null);
         return setNotice(data.message);
       }
-      if (!error && data?.success) setProductCart({});
+      if (!error && data?.success) {setProductCart([]);setProductNotes({});}
       if(error || !data?.success) throw new Error('ยังไม่ได้รับการยืนยัน กรุณาลองส่งคำขอเดิมอีกครั้ง');
       rememberOrder(data,data.tracking_token || payload.request_token);
       if(data.payment_method==='promptpay' && !data.waiting_for_acceptance && data.upload_token) {
@@ -694,7 +728,7 @@ function App() {
 
     const { data, error } = await db
       .from('orders')
-      .select('*,order_items(*),order_bowls(*),order_product_items(id,product_name,quantity,unit_price)')
+      .select('*,order_items(*),order_bowls(*),order_product_items(id,product_name,quantity,unit_price,note)')
       .order('created_at', { ascending: false })
       .limit(100);
 
@@ -956,7 +990,7 @@ function App() {
               return <section key={h.id} className="panel" style={{marginTop:16}}>
                 <h3>{o.order_number}</h3><h2>{money(o.total_amount)} บาท</h2>
                 <p>{({cash:'ชำระเงินสดที่ร้าน',promptpay:'ชำระผ่าน QR Code',cod:o.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'})[o.payment_method]||o.payment_method} · {status==='cancelled' && o.payment_status==='pending'?'ไม่ต้องชำระเงิน':waiting?'ยังไม่เปิดรับชำระเงิน':payLabels[o.payment_status]||o.payment_status}</p>
-                {(o.products||[]).map(item=><div className="line" key={item.id}><span>{item.name} × {item.quantity}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
+                {(o.products||[]).map(item=><div className="line" key={item.id}><span>{item.name} × {item.quantity}{item.note && <small className="unit-order-note">หมายเหตุ: {item.note}</small>}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
                 {waiting && <p>กรุณารอร้านตอบรับก่อนชำระเงิน</p>}
                 {!waiting && o.accepted_at && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
                 {o.payment_method==='cod' && o.cod_payment_type==='promptpay' && (delivery?status==='arrived':status==='ready') && ['pending','rejected'].includes(o.payment_status) && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payCod(h,o.payment_status==='rejected')}>{o.payment_status==='rejected'?'ส่งสลิปใหม่':'ชำระผ่าน QR Code ปลายทาง'}</button>}
@@ -976,19 +1010,40 @@ function App() {
             {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices">
               <button aria-pressed={category==='all'} className={category==='all'?'active':''} onClick={()=>setCategory('all')}>ทั้งหมด</button>
               {salesConfig?.weighted_sales && <button aria-pressed={category==='mala'} className={category==='mala'?'active':''} onClick={()=>setCategory('mala')}>หม่าล่าชั่งน้ำหนัก</button>}
-              {productsEnabled && [...salesConfig.categories, ...(catalog.some(p=>!p.category_id)?[{id:'uncategorized',name:'สินค้าอื่น ๆ'}]:[])].map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
+              {productsEnabled && productCategories.map(item=><button key={item.id} aria-pressed={category===item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}</button>)}
             </nav>}
-            {productsEnabled && category!=='mala' && <section>
+            {productsEnabled && category!=='mala' && <section className="unit-menu">
               <h2>สินค้าขายเป็นชิ้น</h2>
-              <div className="grid">
-                {catalog.filter(p=>category==='all'||(p.category_id||'uncategorized')===category).map(product=><article className="card" key={product.id}>
-                  {salesConfig.show_images && product.image_url && <img src={product.image_url} alt={product.name} loading="lazy"/>}
-                  <h3>{product.name}</h3>
-                  <p>{money(product.price)} บาท / {product.unit_name || 'ชิ้น'}</p>
-                  <button disabled={product.sold_out || (productCart[product.id]?.quantity || 0)>=99} onClick={()=>changeProduct(product,1)}>{product.sold_out?'สินค้าหมด':'+ เพิ่มใส่ตะกร้า'}</button>
-                </article>)}
-              </div>
-              {!catalog.some(p=>category==='all'||(p.category_id||'uncategorized')===category) && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
+              {visibleProductGroups.map(group => <section key={group.id} className="unit-menu-group">
+                <h3>{group.name}</h3>
+                <div className="unit-menu-grid">
+                  {group.products.map(product => {
+                    const note = productNotes[product.id] || '';
+                    const line = productCart.find(item => item.product.id === product.id && item.note.trim() === note.trim());
+                    const quantity = line?.quantity || 0;
+                    return <article className="unit-card" key={product.id}>
+                      {salesConfig.show_images && product.image_url && <img className="unit-card-image" src={product.image_url} alt="" loading="lazy" onError={event=>{event.currentTarget.hidden=true;}}/>}
+                      <div className="unit-card-content">
+                        <h4>{product.name}</h4>
+                        <p className="unit-card-price"><b>{money(product.price)} บาท</b> / {product.unit_name || 'ชิ้น'}</p>
+                        <label className="unit-note-label">หมายเหตุ
+                          <input aria-label={'หมายเหตุสำหรับ '+product.name} maxLength={200} value={note}
+                            placeholder="เช่น ไม่ใส่น้ำแข็ง"
+                            onChange={event=>{const value=event.target.value;setProductNotes(current=>({...current,[product.id]:value}));}}/>
+                        </label>
+                        <div className="unit-quantity">
+                          <button type="button" aria-label={'ลดจำนวน '+product.name} disabled={!quantity} onClick={()=>changeProduct(product,-1,note)}>−</button>
+                          <output aria-label={'จำนวน '+product.name}>{quantity}</output>
+                          <button type="button" aria-label={'เพิ่มจำนวน '+product.name} disabled={product.sold_out || productQuantity(productCart,product.id)>=99 || (!line && productCart.length>=40)}
+                            onClick={()=>changeProduct(product,1,note)}>+</button>
+                        </div>
+                        {product.sold_out && <small>สินค้าหมด</small>}
+                      </div>
+                    </article>;
+                  })}
+                </div>
+              </section>)}
+              {!visibleProductGroups.length && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
             </section>}
             {salesConfig?.weighted_sales && (category==='all'||category==='mala') && <>
             <h2>ถ้วยที่ {bowls.length+1} · เลือกวัตถุดิบ</h2>
@@ -1155,11 +1210,21 @@ function App() {
               </h2>
 
               {!cartCount && <p>ยังไม่มีสินค้าในตะกร้า</p>}
-              {productLines.map(({product,quantity})=><div className="line" key={product.id}>
-                <span>{product.name} × {quantity} {product.unit_name || 'ชิ้น'}</span>
-                <b>{money(Number(product.price)*quantity)} บาท</b>
-                <div><button aria-label={'ลดจำนวน '+product.name} onClick={()=>changeProduct(product,-1)}>−</button>
-                  <button aria-label={'เพิ่มจำนวน '+product.name} disabled={product.sold_out||quantity>=99} onClick={()=>changeProduct(product,1)}>+</button></div>
+              {productLines.map(({id,product,quantity,note})=><div className="unit-cart-line" key={id}>
+                <div className="unit-cart-summary">
+                  <span>{product.name} × {quantity} {product.unit_name || 'ชิ้น'}</span>
+                  <b>{money(Number(product.price)*quantity)} บาท</b>
+                </div>
+                <label className="unit-note-label">หมายเหตุรายการนี้
+                  <input aria-label={'แก้หมายเหตุ '+product.name} maxLength={200} value={note}
+                    onChange={event=>updateProductNote(id,event.target.value)} onBlur={()=>finishProductNote(id)}/>
+                </label>
+                <div className="unit-quantity">
+                  <button type="button" aria-label={'ลดจำนวน '+product.name+' ในตะกร้า'} onClick={()=>changeProduct(product,-1,note,id)}>−</button>
+                  <output>{quantity}</output>
+                  <button type="button" aria-label={'เพิ่มจำนวน '+product.name+' ในตะกร้า'} disabled={product.sold_out || productQuantity(productCart,product.id)>=99}
+                    onClick={()=>changeProduct(product,1,note,id)}>+</button>
+                </div>
               </div>)}
               {!!cart.length && (
                 <>
@@ -1418,8 +1483,9 @@ function App() {
 
                         <p>การรับอาหาร: {order.fulfillment_type==='delivery'?'จัดส่ง':'รับที่ร้าน'} {order.payment_method==='cod'?' · '+(order.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'):''}</p>
                         {(order.order_bowls||[]).slice().sort((a,b)=>a.bowl_number-b.bowl_number).map(b=><section className="panel" key={b.id}><b>ถ้วยที่ {b.bowl_number} · {b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</b>{b.bowl_note && <p>หมายเหตุถ้วย: {b.bowl_note}</p>}<p>น้ำหนัก {b.total_weight ?? "-"} กรัม · {money(b.total_amount)} บาท</p>{(order.order_items||[]).filter(i=>i.bowl_id===b.id).map(i=><p key={i.id}>{i.ingredient_name} · {i.weight_grams} กรัม · {money(i.price)} บาท</p>)}{(order.order_sauces||[]).filter(c=>c.bowl_id===b.id).map(c=><p key={c.id}>น้ำจิ้ม {c.cup_number}: {c.sauce_name} {Array.isArray(c.ingredients)?c.ingredients.map(p=>`${p.name||p.ingredient_name||'ส่วนผสม'} ${p.spoons} ช้อน`).join(', '):''} · {money(c.price)} บาท</p>)}</section>)}
+                        {canManage && order.order_status!=='cancelled' && (!order.acceptance_required || order.accepted_at) && (order.order_product_items||[]).length>0 && <button type="button" onClick={()=>printOrderDocument({orders:order,created_at:order.created_at},true,{onError:setNotice})}>พิมพ์ใบสั่งอาหารครัว</button>}
                         <h3>รายการสินค้า</h3>
-                        {(order.order_product_items||[]).map(item=><div className="line" key={item.id}><span>{item.product_name} × {item.quantity}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
+                        {(order.order_product_items||[]).map(item=><div className="line" key={item.id}><span>{item.product_name} × {item.quantity}{item.note && <small className="unit-order-note">หมายเหตุ: {item.note}</small>}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
 
                         {(order.order_items || []).filter(i=>!(order.order_bowls||[]).some(b=>b.id===i.bowl_id)).map(
                           item => (
@@ -1867,12 +1933,14 @@ function SalesConfigurationPanel({db}) {
  return <section className="panel"><h2>ตั้งค่าการขาย</h2><p>การขายหม่าล่าและรูปวัตถุดิบมีผลกับหน้าลูกค้า ส่วนสินค้าทั่วไปและ POS ยังเป็นการตั้งค่าล่วงหน้า</p><button type="button" disabled={busy} onClick={load}>โหลดการตั้งค่า</button>{config&&<><div style={{display:'grid',gap:12,margin:'16px 0'}}>{fields.map(([k,label])=><label key={k} style={{display:'flex',alignItems:'center',gap:12,padding:12,border:'1px solid #ddd',borderRadius:8}}><input type="checkbox" style={{width:20,height:20}} disabled={busy} checked={config[k]===true} onChange={e=>setConfig(prev=>({...prev,[k]:e.target.checked}))}/>{label}</label>)}</div><button type="button" className="primary" disabled={busy} onClick={save}>{busy?'กำลังบันทึก...':'บันทึกการตั้งค่า'}</button></>}<p role="status">{message}</p><p>ราคา หน่วยขาย หมวดหมู่ และรูปภาพรายสินค้า: ปรับในเมนูสินค้าและหมวดหมู่</p><SignageSettings/></section>;
 }
 
+function printOrderDocument(r, kitchen, {width='80',shop='MALA TANG',footer='ขอบคุณที่ใช้บริการ',onError}) {const o=r.orders;if(!o){onError('ไม่พบรายละเอียดออเดอร์');return;}const win=window.open('','_blank','width=500,height=700');if(!win){onError('กรุณาอนุญาตหน้าต่างพิมพ์');return;}const d=win.document;d.title=kitchen?'ใบสั่งอาหาร':'ใบเสร็จ';const style=d.createElement('style');style.textContent=`@page{size:${width}mm auto;margin:3mm}body{font:13px sans-serif;width:${Number(width)-8}mm;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}h2{text-align:center;font-size:17px}p{margin:5px 0}hr{border:0;border-top:1px dashed #555}`;d.head.append(style);const line=(t,tag='p')=>{const el=d.createElement(tag);el.textContent=t;d.body.append(el);};const money=v=>Number(v).toFixed(2);line(shop,'h2');line(kitchen?'ใบสั่งอาหาร':'ใบเสร็จรับเงิน','h2');line(o.order_number);line(new Date(r.created_at).toLocaleString('th-TH'));if(r.cashier_name)line('ผู้คิดเงิน: '+r.cashier_name);const items=o.order_items||[], sauces=o.order_sauces||[], bowls=o.order_bowls||[];const item=x=>line(`${x.ingredient_name} ${x.weight_grams} กรัม${kitchen?'':'  '+money(x.price)}`);for(const b of bowls){line(`ชาม ${b.bowl_number} · ${b.cooking_method==='dry'?'แห้ง':b.soup_name||''} · ${b.spice_level||''}`);items.filter(x=>x.bowl_id===b.id).forEach(item);sauces.filter(x=>x.bowl_id===b.id).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));if(b.bowl_note)line('หมายเหตุ: '+b.bowl_note);}items.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(item);sauces.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));(o.order_product_items||[]).forEach(x=>{line(`${x.product_name} × ${x.quantity}${kitchen?'':'  '+money(Number(x.quantity)*Number(x.unit_price))}`);if(x.note)line('หมายเหตุ: '+x.note);});if(!kitchen){d.body.append(d.createElement('hr'));line('ยอดรับชำระ '+money(r.amount)+' บาท');line(r.method==='cash'?'เงินสด':'PromptPay');if(r.method==='cash'&&!r.online){line('รับ '+money(r.received));line('ทอน '+money(r.change_amount));}line(footer);}win.focus();win.print();}
+
 function PosReceiptHistory({db}){
  const [rows,R]=useState([]),[msg,M]=useState(''),[width,W]=useState('80'),[shop,S]=useState('MALA TANG'),[footer,F]=useState('ขอบคุณที่ใช้บริการ');
- async function load(){try{const fields='order_number,total_amount,order_items(ingredient_name,weight_grams,price,bowl_id),order_bowls(id,bowl_number,soup_name,spice_level,bowl_note,cooking_method),order_sauces(bowl_id,sauce_name,price),order_product_items(product_name,quantity,unit_price)';const [q,p]=await Promise.all([db.from('pos_receipts').select('*,orders('+fields+')').order('created_at',{ascending:false}).limit(100),db.from('orders').select('id,payment_method,cod_payment_type,payment_confirmed_at,created_at,'+fields).eq('payment_status','paid').is('cancelled_at',null).order('created_at',{ascending:false}).limit(100)]);if(q.error)throw q.error;if(p.error)throw p.error;const receipts=q.data||[];const ids=new Set(receipts.map(r=>r.order_id));const online=(p.data||[]).filter(o=>!ids.has(o.id)).map(o=>({order_id:o.id,orders:o,amount:o.total_amount,method:o.payment_method==='cod'?o.cod_payment_type:o.payment_method,created_at:o.payment_confirmed_at||o.created_at,cashier_name:'รับเงินผ่านระบบออเดอร์',online:true}));R([...receipts,...online].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,100));M('');}catch(e){M(e.message);}}
+ async function load(){try{const fields='order_number,total_amount,order_items(ingredient_name,weight_grams,price,bowl_id),order_bowls(id,bowl_number,soup_name,spice_level,bowl_note,cooking_method),order_sauces(bowl_id,sauce_name,price),order_product_items(product_name,quantity,unit_price,note)';const [q,p]=await Promise.all([db.from('pos_receipts').select('*,orders('+fields+')').order('created_at',{ascending:false}).limit(100),db.from('orders').select('id,payment_method,cod_payment_type,payment_confirmed_at,created_at,'+fields).eq('payment_status','paid').is('cancelled_at',null).order('created_at',{ascending:false}).limit(100)]);if(q.error)throw q.error;if(p.error)throw p.error;const receipts=q.data||[];const ids=new Set(receipts.map(r=>r.order_id));const online=(p.data||[]).filter(o=>!ids.has(o.id)).map(o=>({order_id:o.id,orders:o,amount:o.total_amount,method:o.payment_method==='cod'?o.cod_payment_type:o.payment_method,created_at:o.payment_confirmed_at||o.created_at,cashier_name:'รับเงินผ่านระบบออเดอร์',online:true}));R([...receipts,...online].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,100));M('');}catch(e){M(e.message);}}
  useEffect(()=>{load();},[]);
- function print(r,kitchen){const o=r.orders;if(!o){M('ไม่พบรายละเอียดออเดอร์');return;}const win=window.open('','_blank','width=500,height=700');if(!win){M('กรุณาอนุญาตหน้าต่างพิมพ์');return;}const d=win.document;d.title=kitchen?'ใบสั่งอาหาร':'ใบเสร็จ';const style=d.createElement('style');style.textContent=`@page{size:${width}mm auto;margin:3mm}body{font:13px sans-serif;width:${Number(width)-8}mm;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}h2{text-align:center;font-size:17px}p{margin:5px 0}hr{border:0;border-top:1px dashed #555}`;d.head.append(style);const line=(t,tag='p')=>{const el=d.createElement(tag);el.textContent=t;d.body.append(el);};const money=v=>Number(v).toFixed(2);line(shop,'h2');line(kitchen?'ใบสั่งอาหาร':'ใบเสร็จรับเงิน','h2');line(o.order_number);line(new Date(r.created_at).toLocaleString('th-TH'));line('ผู้คิดเงิน: '+r.cashier_name);const items=o.order_items||[], sauces=o.order_sauces||[], bowls=o.order_bowls||[];const item=x=>line(`${x.ingredient_name} ${x.weight_grams} กรัม${kitchen?'':'  '+money(x.price)}`);for(const b of bowls){line(`ชาม ${b.bowl_number} · ${b.cooking_method==='dry'?'แห้ง':b.soup_name||''} · ${b.spice_level||''}`);items.filter(x=>x.bowl_id===b.id).forEach(item);sauces.filter(x=>x.bowl_id===b.id).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));if(b.bowl_note)line('หมายเหตุ: '+b.bowl_note);}items.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(item);sauces.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));(o.order_product_items||[]).forEach(x=>line(`${x.product_name} × ${x.quantity}${kitchen?'':'  '+money(Number(x.quantity)*Number(x.unit_price))}`));if(!kitchen){d.body.append(d.createElement('hr'));line('ยอดรับชำระ '+money(r.amount)+' บาท');line(r.method==='cash'?'เงินสด':'PromptPay');if(r.method==='cash'&&!r.online){line('รับ '+money(r.received));line('ทอน '+money(r.change_amount));}line(footer);}win.focus();win.print();}
- return <section style={{border:'1px solid #ddd',padding:16,borderRadius:12}}><h3>ใบเสร็จและประวัติรับเงินทุกช่องทาง</h3><label>กระดาษ<select value={width} onChange={e=>W(e.target.value)}><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label><label>ชื่อร้านบนใบเสร็จ<input value={shop} onChange={e=>S(e.target.value)}/></label><label>ข้อความท้ายใบเสร็จ<input value={footer} onChange={e=>F(e.target.value)}/></label><button type="button" onClick={load}>โหลดประวัติล่าสุด</button><p role="status">{msg}</p>{rows.map(r=><div key={r.order_id} style={{borderTop:'1px solid #ddd',padding:8}}><strong>{r.orders?.order_number||r.order_id}</strong> · {Number(r.amount).toFixed(2)} บาท · {r.cashier_name}<p>{new Date(r.created_at).toLocaleString('th-TH')}</p><button type="button" onClick={()=>print(r,false)}>พิมพ์ใบเสร็จ</button> <button type="button" onClick={()=>print(r,true)}>พิมพ์ใบสั่งอาหาร</button></div>)}<p>แสดง 100 รายการล่าสุดที่ชำระแล้ว ทั้งออนไลน์และ POS ไม่เพิ่มยอดขายหรือตัดสต็อกเมื่อพิมพ์</p></section>;
+
+ return <section style={{border:'1px solid #ddd',padding:16,borderRadius:12}}><h3>ใบเสร็จและประวัติรับเงินทุกช่องทาง</h3><label>กระดาษ<select value={width} onChange={e=>W(e.target.value)}><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label><label>ชื่อร้านบนใบเสร็จ<input value={shop} onChange={e=>S(e.target.value)}/></label><label>ข้อความท้ายใบเสร็จ<input value={footer} onChange={e=>F(e.target.value)}/></label><button type="button" onClick={load}>โหลดประวัติล่าสุด</button><p role="status">{msg}</p>{rows.map(r=><div key={r.order_id} style={{borderTop:'1px solid #ddd',padding:8}}><strong>{r.orders?.order_number||r.order_id}</strong> · {Number(r.amount).toFixed(2)} บาท · {r.cashier_name}<p>{new Date(r.created_at).toLocaleString('th-TH')}</p><button type="button" onClick={()=>printOrderDocument(r,false,{width,shop,footer,onError:M})}>พิมพ์ใบเสร็จ</button> <button type="button" onClick={()=>printOrderDocument(r,true,{width,shop,footer,onError:M})}>พิมพ์ใบสั่งอาหาร</button></div>)}<p>แสดง 100 รายการล่าสุดที่ชำระแล้ว ทั้งออนไลน์และ POS ไม่เพิ่มยอดขายหรือตัดสต็อกเมื่อพิมพ์</p></section>;
 }
 
 function PosPreview({db,userId,cashierName}) {
