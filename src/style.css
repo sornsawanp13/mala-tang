@@ -132,4 +132,8 @@
 .install-help h2{margin-top:0;color:#a71920}.install-help p{color:#332b29;line-height:1.6}
 .delivery-coordinate-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .delivery-coordinate-fields input{box-sizing:border-box;width:100%}
+.delivery-map-wrap{margin:12px 0}.delivery-map-wrap>p{margin:8px 0;font-size:.92rem}.delivery-map-wrap small{display:block;margin-top:6px}
+.delivery-map{position:relative;width:100%;height:300px;overflow:hidden;border:1px solid #d8c6bb;border-radius:12px;background:#e9e5d8;touch-action:none;cursor:grab;user-select:none}
+.delivery-map:active{cursor:grabbing}.delivery-map-pin{position:absolute;left:50%;top:50%;z-index:2;transform:translate(-50%,-82%);font-size:32px;filter:drop-shadow(0 2px 2px #fff);pointer-events:none}
+.delivery-map-controls{position:absolute;z-index:3;right:10px;top:10px;display:grid;gap:6px}.delivery-map-controls button{width:42px;height:42px;padding:0;font-size:25px;background:#fff;color:#9c111c;box-shadow:0 2px 8px #0003}
 @media(max-width:540px){.delivery-coordinate-fields{grid-template-columns:1fr}}
