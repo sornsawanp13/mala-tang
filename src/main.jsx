@@ -2356,7 +2356,7 @@ const promotionKinds=[
 function PromotionManagementPanel({db}){
  const blank={code:'',name:'',promotion_type:'percent',discount_type:'percent',discount_value:'',
    minimum_amount:'0',minimum_weight_grams:'0',maximum_discount:'',channel_scope:'both',
-   coupon_required:true,stackable:false,usage_limit:'',usage_limit_per_customer:'',
+   coupon_required:true,stackable:false,release_on_cancel:true,usage_limit:'',usage_limit_per_customer:'',
    starts_at:'',ends_at:'',buy_quantity:'',reward_quantity:'',reward_product_id:'',
    bundle_price:'',target_product_ids:'',target_category_ids:'',weekdays:[],
    daily_start:'',daily_end:'',delivery_discount:'',delivery_free:false,is_active:false};
@@ -2396,7 +2396,7 @@ function PromotionManagementPanel({db}){
        discount_type:form.discount_type,discount_value:Number(form.discount_value),
        minimum_amount:Number(form.minimum_amount||0),minimum_weight_grams:Number(form.minimum_weight_grams||0),
        maximum_discount:numberOrNull(form.maximum_discount),channel_scope:form.channel_scope,
-       coupon_required:form.coupon_required,stackable:form.stackable,is_active:form.is_active,
+       coupon_required:form.coupon_required,stackable:form.stackable,release_on_cancel:form.release_on_cancel,is_active:form.is_active,
        usage_limit:numberOrNull(form.usage_limit),usage_limit_per_customer:numberOrNull(form.usage_limit_per_customer),
        starts_at:form.starts_at?new Date(form.starts_at).toISOString():null,
        ends_at:form.ends_at?new Date(form.ends_at).toISOString():null,
@@ -2442,7 +2442,7 @@ function PromotionManagementPanel({db}){
    <label style={field}>เวลาเริ่ม<input style={input} type="time" value={form.daily_start||''} onChange={e=>set('daily_start',e.target.value)}/></label>
    <label style={field}>เวลาสิ้นสุด<input style={input} type="time" value={form.daily_end||''} onChange={e=>set('daily_end',e.target.value)}/></label>
    <label style={field}>ลดค่าจัดส่ง<input style={input} type="number" min="0" step="0.01" value={form.delivery_discount} onChange={e=>set('delivery_discount',e.target.value)}/></label>
-   {[["coupon_required",'ต้องกรอกรหัสคูปอง'],['delivery_free','จัดส่งฟรี'],['stackable','ใช้ร่วมโปรโมชั่นอื่นได้'],['is_active','เปิดใช้']].map(([key,label])=><label key={key} style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={form[key]===true} onChange={e=>set(key,e.target.checked)}/>{label}</label>)}
+   {[["coupon_required",'ต้องกรอกรหัสคูปอง'],['delivery_free','จัดส่งฟรี'],['stackable','ใช้ร่วมโปรโมชั่นอื่นได้'],['release_on_cancel','คืนสิทธิ์คูปองเมื่อยกเลิกออเดอร์'],['is_active','เปิดใช้']].map(([key,label])=><label key={key} style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" checked={form[key]===true} onChange={e=>set(key,e.target.checked)}/>{label}</label>)}
    <button className="primary" disabled={busy}>{busy?'กำลังบันทึก…':form.id?'บันทึกการแก้ไข':'สร้างโปรโมชั่น'}</button>
    {form.id&&<button type="button" disabled={busy} onClick={()=>setForm(blank)}>ยกเลิกแก้ไข</button>}
   </form>
