@@ -315,7 +315,7 @@ function App() {
   const [rejectForm,setRejectForm]=useState(null);
   const orderLock = React.useRef(false);
   const owner = adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'owner';
-  const ownsDelivery = order => canDeliver && order.fulfillment_type === 'delivery' && order.delivery_staff_id === session?.user?.id;
+  const mayCollectDriverCash = order => canDeliver && String(adminAccount?.permissions?.confirm_delivery_cash) === 'true' && order.fulfillment_type === 'delivery' && order.delivery_staff_id === session?.user?.id;
   const canPos = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.collect_pos_payments) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
   const canManage = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.manage_orders) === 'true');
   const canDeliver = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.deliver_orders) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
@@ -926,9 +926,9 @@ function App() {
 
   async function orderAction(order, action, approve) {
     if (!db || !session || !isAdmin || orderLock.current) return;
-    const paymentAction = ['review_order_payment','confirm_cash_payment','confirm_cod_payment'].includes(action);
+    const paymentAction = ['review_order_payment','confirm_cash_payment','confirm_cod_payment','driver_confirm_cash_payment'].includes(action);
     const deliveryAction = ['start_order_delivery','mark_order_arrived','complete_driver_order'].includes(action);
-    const mayTakePayment = owner || (action === 'confirm_cod_payment' && ownsDelivery(order));
+    const mayTakePayment = owner || (action === 'driver_confirm_cash_payment' && mayCollectDriverCash(order));
     if (paymentAction ? !mayTakePayment : deliveryAction ? !canDeliver : !canManage) return;
     if (paymentAction && !window.confirm(action === 'review_order_payment' && !approve ? 'ยืนยันปฏิเสธสลิปนี้?' : `ยืนยันว่าได้รับเงินจริง ${money(order.total_amount)} บาท สำหรับ ${order.order_number} แล้ว?`)) return;
     orderLock.current = true; setOrderBusy(true);
@@ -1777,7 +1777,7 @@ function App() {
                           {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='ready' && (order.payment_status==='paid'||(order.payment_method==='cod'&&order.payment_status==='pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'start_order_delivery')}>เริ่มจัดส่ง</button>}
                           {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='delivering' && <button disabled={orderBusy} onClick={()=>orderAction(order,'mark_order_arrived')}>ถึงปลายทาง</button>}
                           {canDeliver && order.fulfillment_type==='delivery' && order.payment_status==='paid' && order.order_status==='arrived' && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_driver_order')}>ส่งสำเร็จ</button>}
-                          {(owner || ownsDelivery(order)) && order.payment_method==='cod' && (order.cod_payment_type||'cash')==='cash' && order.payment_status==='pending' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'confirm_cod_payment')}>ยืนยันรับเงินปลายทาง</button>}
+                          {(owner || mayCollectDriverCash(order)) && order.payment_method==='cod' && (order.cod_payment_type||'cash')==='cash' && order.payment_status==='pending' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,owner ? 'confirm_cod_payment' : 'driver_confirm_cash_payment')}>ยืนยันรับเงินปลายทาง</button>}
                           {canManage && order.payment_status==='paid' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_paid_order')}>ปิดออเดอร์</button>}
                         </div>
                       </>;
