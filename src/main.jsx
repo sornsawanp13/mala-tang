@@ -315,6 +315,7 @@ function App() {
   const [rejectForm,setRejectForm]=useState(null);
   const orderLock = React.useRef(false);
   const owner = adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'owner';
+  const ownsDelivery = order => canDeliver && order.fulfillment_type === 'delivery' && order.delivery_staff_id === session?.user?.id;
   const canPos = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.collect_pos_payments) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
   const canManage = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.manage_orders) === 'true');
   const canDeliver = owner || (adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'staff' && String(adminAccount?.permissions?.deliver_orders) === 'true' && !adminAccount?.must_change_password && !adminAccount?.deleted_at);
@@ -927,7 +928,8 @@ function App() {
     if (!db || !session || !isAdmin || orderLock.current) return;
     const paymentAction = ['review_order_payment','confirm_cash_payment','confirm_cod_payment'].includes(action);
     const deliveryAction = ['start_order_delivery','mark_order_arrived','complete_driver_order'].includes(action);
-    if (paymentAction ? !owner : deliveryAction ? !canDeliver : !canManage) return;
+    const mayTakePayment = owner || (action === 'confirm_cod_payment' && ownsDelivery(order));
+    if (paymentAction ? !mayTakePayment : deliveryAction ? !canDeliver : !canManage) return;
     if (paymentAction && !window.confirm(action === 'review_order_payment' && !approve ? 'ยืนยันปฏิเสธสลิปนี้?' : `ยืนยันว่าได้รับเงินจริง ${money(order.total_amount)} บาท สำหรับ ${order.order_number} แล้ว?`)) return;
     orderLock.current = true; setOrderBusy(true);
     try {
@@ -1640,7 +1642,7 @@ function App() {
                     ออเดอร์
                   </button>
 
-                  <button style={{background:adminTab==='ingredients'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}}
+                  {owner&&<button style={{background:adminTab==='ingredients'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}}
                     className={
                       adminTab === 'ingredients'
                         ? 'active'
@@ -1652,15 +1654,15 @@ function App() {
                     }}
                   >
                     จัดการวัตถุดิบ
-                  </button>
+                  </button>}
                   {owner&&<><button style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
                   {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
-                  <button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
+                  {owner&&<button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
                     onClick={() => { setAdminTab('sauces'); loadSauces(); }}>
                     จัดการน้ำจิ้ม
-                  </button>
+                  </button>}
                 </div>
 
                 {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
@@ -1775,7 +1777,7 @@ function App() {
                           {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='ready' && (order.payment_status==='paid'||(order.payment_method==='cod'&&order.payment_status==='pending')) && <button disabled={orderBusy} onClick={()=>orderAction(order,'start_order_delivery')}>เริ่มจัดส่ง</button>}
                           {canDeliver && order.fulfillment_type==='delivery' && order.order_status==='delivering' && <button disabled={orderBusy} onClick={()=>orderAction(order,'mark_order_arrived')}>ถึงปลายทาง</button>}
                           {canDeliver && order.fulfillment_type==='delivery' && order.payment_status==='paid' && order.order_status==='arrived' && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_driver_order')}>ส่งสำเร็จ</button>}
-                          {owner && order.payment_method==='cod' && (order.cod_payment_type||'cash')==='cash' && order.payment_status==='pending' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'confirm_cod_payment')}>ยืนยันรับเงินปลายทาง</button>}
+                          {(owner || ownsDelivery(order)) && order.payment_method==='cod' && (order.cod_payment_type||'cash')==='cash' && order.payment_status==='pending' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'confirm_cod_payment')}>ยืนยันรับเงินปลายทาง</button>}
                           {canManage && order.payment_status==='paid' && (order.fulfillment_type==='delivery'?order.order_status==='arrived':order.order_status==='ready') && <button disabled={orderBusy} onClick={()=>orderAction(order,'complete_paid_order')}>ปิดออเดอร์</button>}
                         </div>
                       </>;
@@ -1798,7 +1800,7 @@ function App() {
                   <label><input type="checkbox" checked={soupForm.is_available} onChange={e=>setSoupForm(o=>({...o,is_available:e.target.checked}))}/> เปิดขาย</label>
                   {spiceFields(soupForm,setSoupForm)}<button className="primary" disabled={saving} type="submit">บันทึกน้ำซุป</button></form>
                   <form className="panel" onSubmit={e=>saveSoup(e,true)}><h3>ตั้งค่าแบบแห้ง</h3>{spiceFields(dryForm,setDryForm)}<button className="primary" disabled={saving} type="submit">บันทึกแบบแห้ง</button></form>
-                </>:<p>ไม่มีสิทธิ์</p>) : adminTab === 'sauces' ? (
+                </>:<p>ไม่มีสิทธิ์</p>) : !owner ? <p>ไม่มีสิทธิ์</p> : adminTab === 'sauces' ? (
                   <>
                     <h2>จัดการน้ำจิ้ม</h2>
                     <button onClick={loadSauces}>รีเฟรชข้อมูลน้ำจิ้ม</button>
