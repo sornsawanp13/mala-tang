@@ -252,7 +252,7 @@ function CatalogForm({kind,row,data,db,run,close}) {
     <button>บันทึกรายการ</button><button type="button" onClick={close}>ปิด</button>
   </form>;
 }
-function Categories({data,db,run}) {
+export function Categories({data,db,run}) {
   const [record,setRecord]=useState({name:''});
   const ordered=[...data.product_categories].sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)||a.name.localeCompare(b.name,'th'));
   const save=(event)=>{
@@ -268,7 +268,9 @@ function Categories({data,db,run}) {
     const next=index+step;
     if(next<0||next>=ordered.length)return;
     const rows=[...ordered];[rows[index],rows[next]]=[rows[next],rows[index]];
-    for(let i=0;i<rows.length;i++)await check(db.from('product_categories').update({sort_order:i+1}).eq('id',rows[i].id));
+    await check(db.rpc('reorder_catalog_categories', {
+      p_rows:rows.map(row=>({id:row.id,previous:row.sort_order}))
+    }));
   });
   const removeUnused=(category)=>run(async()=>{
     const [products,ingredients,resources]=await Promise.all([

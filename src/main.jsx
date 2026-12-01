@@ -1,6 +1,8 @@
 import {ContactFields,ContactSettings,useContactRules,contactValue,contactError} from './CheckoutContact';
 import { notifyChat } from './chatNotification';
-import InventoryPanel from './InventoryPanel';
+import ChatImage from './ChatImage';
+import StaffPanel from './StaffPanel';
+import InventoryPanel, { Categories } from './InventoryPanel';
 import FinancePanel from './FinancePanel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -313,6 +315,7 @@ function App() {
   const [adminAccount, setAdminAccount] = useState(null);
   const [orderBusy, setOrderBusy] = useState(false);
   const [rejectForm,setRejectForm]=useState(null);
+  const orderAccessEpoch = useRef(0);
   const orderLock = React.useRef(false);
   const owner = adminAccount?.user_id === session?.user?.id && adminAccount?.is_active === true && adminAccount?.role === 'owner';
   const mayCollectDriverCash = order => canDeliver && String(adminAccount?.permissions?.confirm_delivery_cash) === 'true' && order.fulfillment_type === 'delivery' && order.delivery_staff_id === session?.user?.id;
@@ -428,43 +431,66 @@ function App() {
 
   useEffect(() => {
     let cancelled = false;
+    let inFlight = false;
+    let previousAccess = '';
+    const userId = session?.user?.id;
+    setIsAdmin(false);
+    setAdminAccount(null);
+    setOrders([]);
+    setDeliveryStaff([]);
+    setAdminTab('orders');
+    setCheckingAdmin(Boolean(db && userId));
+    if (!db || !userId) return;
 
     async function checkAdmin() {
-      setIsAdmin(false);
-      setAdminAccount(null);
-
-      if (!db || !session?.user?.id) {
-        setCheckingAdmin(false);
-        return;
-      }
-
-      setCheckingAdmin(true);
-
-      const { data, error } = await db
-        .from('admin_users')
-        .select('*')
-        .eq('user_id', session.user.id)
-        .limit(1);
-
-      if (!cancelled) {
-        const account = !error && data?.[0]?.is_active === true ? data[0] : null;
-        setAdminAccount(account);
-        setIsAdmin(Boolean(account));
-        setCheckingAdmin(false);
-
-        if (error) {
-          setNotice(
-            'ตรวจสอบสิทธิ์ผู้ดูแลไม่ได้: ' +
-            error.message
-          );
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const {data, error} = await db.from('admin_users')
+          .select('user_id,role,is_active,permissions,must_change_password,deleted_at,display_name,username')
+          .eq('user_id', userId).maybeSingle();
+        if (cancelled) return;
+        if (error) throw error;
+        const available = data?.is_active === true && !data.deleted_at && !data.must_change_password;
+        const access = available ? JSON.stringify([data.role, data.permissions]) : '';
+        if (access !== previousAccess || !available) {
+          orderAccessEpoch.current++;
+          setOrders([]);
+          setDeliveryStaff([]);
+          setAdminTab('orders');
         }
+        previousAccess = access;
+        setIsAdmin(available);
+        setAdminAccount(available ? data : null);
+        setCheckingAdmin(false);
+        if (!available) {
+          setNotice('บัญชีนี้ไม่มีสิทธิ์ใช้งานหลังร้าน กรุณาติดต่อเจ้าของร้าน');
+          await db.auth.signOut({scope:'local'});
+        }
+      } catch {
+        if (!cancelled) {
+          orderAccessEpoch.current++;
+          setAdminAccount(null);
+          setIsAdmin(false);
+          setOrders([]);
+          setDeliveryStaff([]);
+          setCheckingAdmin(false);
+          setNotice('ตรวจสอบสิทธิ์ไม่ได้ ระบบจะลองใหม่เมื่อเชื่อมต่อ');
+        }
+      } finally {
+        inFlight = false;
       }
     }
-
     checkAdmin();
-
+    const timer = setInterval(checkAdmin, 15000);
+    window.addEventListener('focus', checkAdmin);
+    window.addEventListener('online', checkAdmin);
     return () => {
       cancelled = true;
+      orderAccessEpoch.current++;
+      clearInterval(timer);
+      window.removeEventListener('focus', checkAdmin);
+      window.removeEventListener('online', checkAdmin);
     };
   }, [session?.user?.id]);
 
@@ -888,12 +914,14 @@ function App() {
   async function loadOrders() {
     if (!db || !session || !isAdmin) return;
 
+    const epoch = orderAccessEpoch.current;
     const { data, error } = await db
       .from('orders')
       .select('*,order_items(*),order_bowls(*),order_product_items(id,product_name,quantity,unit_price,note)')
       .order('created_at', { ascending: false })
       .limit(100);
 
+    if (epoch !== orderAccessEpoch.current) return;
     if (error) {
       setNotice(error.message);
       return;
@@ -902,6 +930,7 @@ function App() {
     const orderList = data || [];
     if(owner){
       const staffResult=await db.from('admin_users').select('user_id,username,display_name,role,permissions').eq('is_active',true).is('deleted_at',null).eq('must_change_password',false);
+      if (epoch !== orderAccessEpoch.current) return;
       if(staffResult.error)setNotice('โหลดพนักงานจัดส่งไม่ได้: '+staffResult.error.message);
       else setDeliveryStaff((staffResult.data||[]).filter(item=>item.role==='owner'||item.permissions?.deliver_orders===true||item.permissions?.deliver_orders==='true'));
     }
@@ -912,6 +941,7 @@ function App() {
       db.from('order_sauces').select('*').in('order_id', ids).order('cup_number'),
       db.from('delivery_proofs').select('id,order_id,storage_path,note,latitude,longitude,created_at').in('order_id', ids).order('created_at')
     ]);
+    if (epoch !== orderAccessEpoch.current) return;
     if (saucesResult.error) {
       setNotice('โหลดออเดอร์ได้ แต่โหลดน้ำจิ้มไม่ได้: ' + saucesResult.error.message);
     }
@@ -1656,7 +1686,7 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>}
                   {owner&&<><button style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว'],['staff','พนักงานและสิทธิ์']].map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   {owner&&<button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
@@ -1665,7 +1695,7 @@ function App() {
                   </button>}
                 </div>
 
-                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {canPos && adminTab === 'pos' ? <PosPreview key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -2105,8 +2135,9 @@ function OwnerSetupPanel({db,mode}) {
  const cats=list(mode==='catalog'?'product_categories':'expense_categories');
  function reset(){E('');N('');C('');P('');IM('');A(false);NT('');OUT('');PS([]);}
  return <section><h2>{mode==='catalog'?'สินค้าและหมวดหมู่':mode==='expenses'?'บันทึกค่าใช้จ่าย':'จัดการสูตรผลิต'}</h2><button type="button" onClick={()=>run(async()=>{})}>รีเฟรช</button><p role="status" aria-live="polite">{msg}</p>
- {mode!=='recipes'&&<form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{await check(db.from(mode==='catalog'?'product_categories':'expense_categories').insert({name:newCategory.trim()}));NC('');});}}><strong>เพิ่มหมวดหมู่</strong><input style={field} required value={newCategory} onChange={e=>NC(e.target.value)} placeholder="ชื่อหมวดหมู่"/><button style={red} disabled={busy||!newCategory.trim()}>เพิ่มหมวดหมู่</button></form>}
- {mode==='catalog'&&<><p>รายการสินค้าแบบขายเป็นหน่วย (ยังไม่เปิดขายผ่านหน้าลูกค้าในชุดนี้)</p><form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{const row={name:name.trim(),category_id:category||null,unit_name:unit.trim(),price:Number(price),image_url:image.trim()||null,is_available:active};if(edit)await check(db.from('products').update(row).eq('id',edit).select('id').single());else await check(db.from('products').insert(row));reset();});}}><h3>{edit?'แก้ไขสินค้า':'เพิ่มสินค้า'}</h3><label>ชื่อสินค้า<input style={field} required value={name} onChange={e=>N(e.target.value)}/></label><label>หมวดหมู่<select style={field} value={category} onChange={e=>C(e.target.value)}><option value="">ไม่ระบุ</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>หน่วยขาย<input style={field} required value={unit} onChange={e=>U(e.target.value)}/></label><label>ราคาต่อหน่วย (บาท)<input style={field} required type="number" min="0" step="0.01" value={price} onChange={e=>P(e.target.value)}/></label><div><label>รูปสินค้า (ไม่บังคับ)<input style={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||photoBusy} onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;PB(true);try{if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>15000000)throw Error('เลือกรูป JPG, PNG หรือ WebP ไม่เกิน 15 MB');const bitmap=await createImageBitmap(f);try{const scale=Math.min(1,800/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.8));if(!blob)throw Error('แปลงรูปไม่สำเร็จ');const path=crypto.randomUUID()+'.jpg';await check(db.storage.from('product-images').upload(path,blob,{contentType:'image/jpeg',upsert:false}));IM(db.storage.from('product-images').getPublicUrl(path).data.publicUrl);M('อัปโหลดรูปสำเร็จ กรุณาบันทึกสินค้า');}finally{bitmap.close();}}catch(err){M(err.message||String(err));}finally{PB(false);}}}/></label>{photoBusy&&<p>กำลังอัปโหลดรูป...</p>}{image&&<div><img src={image} alt="ตัวอย่างรูปสินค้า" style={{width:140,height:140,objectFit:'cover',borderRadius:8}}/><button type="button" disabled={photoBusy||busy} onClick={()=>IM('')}>เอารูปออก</button></div>}</div><label><input type="checkbox" checked={active} onChange={e=>A(e.target.checked)}/> เปิดใช้งานสินค้า</label><button style={red} disabled={busy||photoBusy||!name.trim()||!unit.trim()}>บันทึกสินค้า</button><button type="button" onClick={reset}>ล้างฟอร์ม</button></form>{list('products').map(r=><div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}><>{r.image_url&&<img src={r.image_url} alt={r.name} loading="lazy" style={{width:64,height:64,objectFit:'cover',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}<strong>{r.name}</strong></> · {r.price} บาท/{r.unit_name} · {r.is_available?'เปิด':'ปิด'} <button onClick={()=>{E(r.id);N(r.name);C(r.category_id||'');U(r.unit_name);P(String(r.price));IM(r.image_url||'');A(r.is_available);}}>แก้ไข</button></div>)}</>}
+ {mode==='catalog'&&<Categories data={{product_categories:cats}} db={db} run={run}/>}
+ {mode==='expenses'&&<form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{await check(db.from(mode==='catalog'?'product_categories':'expense_categories').insert({name:newCategory.trim()}));NC('');});}}><strong>เพิ่มหมวดหมู่</strong><input style={field} required value={newCategory} onChange={e=>NC(e.target.value)} placeholder="ชื่อหมวดหมู่"/><button style={red} disabled={busy||!newCategory.trim()}>เพิ่มหมวดหมู่</button></form>}
+ {mode==='catalog'&&<><p>สินค้าที่เปิดขายจะแสดงตามหมวดหมู่และช่องทางที่ร้านเปิดใช้งาน</p><form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{const row={name:name.trim(),category_id:category||null,unit_name:unit.trim(),price:Number(price),image_url:image.trim()||null,is_available:active};if(edit)await check(db.from('products').update(row).eq('id',edit).select('id').single());else await check(db.from('products').insert(row));reset();});}}><h3>{edit?'แก้ไขสินค้า':'เพิ่มสินค้า'}</h3><label>ชื่อสินค้า<input style={field} required value={name} onChange={e=>N(e.target.value)}/></label><label>หมวดหมู่<select style={field} value={category} onChange={e=>C(e.target.value)}><option value="">ไม่ระบุ</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>หน่วยขาย<input style={field} required value={unit} onChange={e=>U(e.target.value)}/></label><label>ราคาต่อหน่วย (บาท)<input style={field} required type="number" min="0" step="0.01" value={price} onChange={e=>P(e.target.value)}/></label><div><label>รูปสินค้า (ไม่บังคับ)<input style={field} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||photoBusy} onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;PB(true);try{if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>15000000)throw Error('เลือกรูป JPG, PNG หรือ WebP ไม่เกิน 15 MB');const bitmap=await createImageBitmap(f);try{const scale=Math.min(1,800/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.8));if(!blob)throw Error('แปลงรูปไม่สำเร็จ');const path=crypto.randomUUID()+'.jpg';await check(db.storage.from('product-images').upload(path,blob,{contentType:'image/jpeg',upsert:false}));IM(db.storage.from('product-images').getPublicUrl(path).data.publicUrl);M('อัปโหลดรูปสำเร็จ กรุณาบันทึกสินค้า');}finally{bitmap.close();}}catch(err){M(err.message||String(err));}finally{PB(false);}}}/></label>{photoBusy&&<p>กำลังอัปโหลดรูป...</p>}{image&&<div><img src={image} alt="ตัวอย่างรูปสินค้า" style={{width:140,height:140,objectFit:'cover',borderRadius:8}}/><button type="button" disabled={photoBusy||busy} onClick={()=>IM('')}>เอารูปออก</button></div>}</div><label><input type="checkbox" checked={active} onChange={e=>A(e.target.checked)}/> เปิดใช้งานสินค้า</label><button style={red} disabled={busy||photoBusy||!name.trim()||!unit.trim()}>บันทึกสินค้า</button><button type="button" onClick={reset}>ล้างฟอร์ม</button></form>{list('products').map(r=><div key={r.id} style={{padding:12,borderBottom:'1px solid #ddd'}}><>{r.image_url&&<img src={r.image_url} alt={r.name} loading="lazy" style={{width:64,height:64,objectFit:'cover',borderRadius:8,verticalAlign:'middle',marginRight:8}}/>}<strong>{r.name}</strong></> · {r.price} บาท/{r.unit_name} · {r.is_available?'เปิด':'ปิด'} <button onClick={()=>{E(r.id);N(r.name);C(r.category_id||'');U(r.unit_name);P(String(r.price));IM(r.image_url||'');A(r.is_available);}}>แก้ไข</button></div>)}</>}
  {mode==='expenses'&&<><form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{await check(db.from('shop_expenses').insert({category_id:category,expense_date:date,amount:Number(price),note:note.trim(),cost_behavior_327:expenseBehavior||null}));P('');NT('');setExpenseBehavior('');});}}><h3>เพิ่มค่าใช้จ่าย</h3><label>วันที่<input style={field} required type="date" value={date} onChange={e=>DT(e.target.value)}/></label><label>หมวดหมู่<select style={field} required value={category} onChange={e=>C(e.target.value)}><option value="">เลือกหมวดหมู่</option>{cats.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>จำนวนเงิน<input style={field} required type="number" min="0.01" step="0.01" value={price} onChange={e=>P(e.target.value)}/></label><label>หมายเหตุ<input style={field} value={note} onChange={e=>NT(e.target.value)}/></label><label>ประเภทสำหรับคำนวณจุดคุ้มทุน<select style={field} value={expenseBehavior} onChange={e=>setExpenseBehavior(e.target.value)}><option value="">ยังไม่ระบุ</option><option value="fixed">คงที่</option><option value="variable">ผันแปร</option></select></label><button style={red} disabled={busy}>บันทึกค่าใช้จ่าย</button></form><p>ไม่บันทึกต้นทุนวัตถุดิบที่รวมในต้นทุนขายซ้ำเป็นค่าใช้จ่าย</p>{list('shop_expenses').slice().sort((a,b)=>b.expense_date.localeCompare(a.expense_date)).map(r=><p key={r.id}>{r.expense_date} · {cats.find(c=>c.id===r.category_id)?.name} · {r.amount} บาท · {r.note} <select aria-label={'ประเภทรายจ่าย '+r.expense_date+' '+r.amount+' บาท'} style={field} disabled={busy} value={r.cost_behavior_327||''} onChange={e=>{const value=e.target.value;run(()=>check(db.from('shop_expenses').update({cost_behavior_327:value||null}).eq('id',r.id)));}}><option value="">ยังไม่ระบุประเภท</option><option value="fixed">รายจ่ายคงที่</option><option value="variable">รายจ่ายผันแปร</option></select></p>)}</>}
  {mode==='recipes'&&<><p>สร้างสูตรในหน่วยหลักของคลังสต็อกเพิ่มเติม ก่อนผลิตต้องมีสต็อกและต้นทุนส่วนผสมครบ</p><form style={form} onSubmit={e=>{e.preventDefault();run(async()=>{if(!parts.length||new Set(parts.map(p=>p.resource_id)).size!==parts.length||parts.some(p=>!p.resource_id||p.resource_id===output||!(Number(p.base_quantity)>0)))throw Error('ตรวจสอบส่วนผสมและปริมาณ ไม่ให้ซ้ำหรือใช้ผลผลิตเป็นส่วนผสม');const resolved=[];
  for(const part of parts){
@@ -2320,13 +2351,12 @@ function PublicReviews({db}){
 }
 
 function StaffChatPanel({db,orderId}){
- const [messages,setMessages]=useState([]),[draft,setDraft]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[imageFile,setImageFile]=useState(null),[imageUrls,setImageUrls]=useState({});
+ const [messages,setMessages]=useState([]),[draft,setDraft]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[imageFile,setImageFile]=useState(null);
  const seen=useRef(new Set()),loaded=useRef(false);
  useEffect(()=>{let alive=true;async function load(){const {data,error}=await db.rpc('list_staff_chat_messages',{p_order_id:orderId});if(alive&&!error){const rows=Array.isArray(data)?data:[];const incoming=loaded.current?rows.filter(x=>x.sender_type==='customer'&&!seen.current.has(x.id)):[];if(incoming.length){setNotice(`มีข้อความใหม่จากลูกค้า ${incoming.length} ข้อความ`);void notifyChat('มีข้อความใหม่จากลูกค้า','เปิดออเดอร์เพื่ออ่านข้อความ');}seen.current=new Set(rows.map(x=>x.id));loaded.current=true;setMessages(rows);}if(alive&&error)setNotice(error.message);}load();const timer=setInterval(load,5000);return()=>{alive=false;clearInterval(timer);};},[db,orderId]);
- useEffect(()=>{let alive=true;async function loadImages(){const rows=messages.filter(x=>x.image_path&&!imageUrls[x.id]);const urls=await Promise.all(rows.map(async item=>{const {data}=await db.storage.from('chat-images').createSignedUrl(item.image_path,300);return [item.id,data?.signedUrl||''];}));if(alive&&urls.length)setImageUrls(old=>({...old,...Object.fromEntries(urls)}));}loadImages();return()=>{alive=false;};},[db,messages,imageUrls]);
  async function enableNotifications(){if(typeof Notification==='undefined')return setNotice('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');const permission=await Notification.requestPermission();setNotice(permission==='granted'?'เปิดแจ้งเตือนข้อความใหม่แล้ว':'ยังไม่ได้อนุญาตการแจ้งเตือน');}
  async function send(){if(busy||(!draft.trim()&&!imageFile))return;setBusy(true);setNotice('');let path='';try{if(imageFile){if(!['image/jpeg','image/png','image/webp'].includes(imageFile.type)||imageFile.size>5*1024*1024)throw Error('เลือกรูป JPG, PNG หรือ WEBP ขนาดไม่เกิน 5 MB');const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[imageFile.type];path=`${orderId}/${crypto.randomUUID()}.${ext}`;const upload=await db.storage.from('chat-images').upload(path,imageFile,{contentType:imageFile.type,upsert:false});if(upload.error)throw upload.error;const result=await db.rpc('send_staff_chat_image',{p_order_id:orderId,p_message:draft.trim()||null,p_image_path:path});if(result.error||result.data!==true){await db.storage.from('chat-images').remove([path]);throw result.error||new Error('ส่งภาพไม่สำเร็จ');}setImageFile(null);}else{const {data,error}=await db.rpc('send_staff_chat_message',{p_order_id:orderId,p_message:draft.trim()});if(error||data!==true)throw error||new Error('ส่งข้อความไม่สำเร็จ');}setDraft('');const result=await db.rpc('list_staff_chat_messages',{p_order_id:orderId});if(!result.error)setMessages(Array.isArray(result.data)?result.data:[]);}catch(e){if(path)await db.storage.from('chat-images').remove([path]);setNotice(e.message);}finally{setBusy(false);}}
- return <section className="order-chat-staff"><h4>แชทออเดอร์</h4><button type="button" onClick={enableNotifications}>เปิดแจ้งเตือนข้อความใหม่</button><div className="order-chat-messages">{messages.map(item=><p key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'ลูกค้า'}</b> {item.message}{imageUrls[item.id]&&<a href={imageUrls[item.id]} target="_blank" rel="noopener noreferrer"><img className="chat-attachment" src={imageUrls[item.id]} alt="ภาพจากแชท" loading="lazy"/></a>}</p>)}</div><label>ข้อความ<textarea maxLength={1000} value={draft} onChange={e=>setDraft(e.target.value)}/></label><label>แนบรูป<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setImageFile(e.target.files?.[0]||null)}/></label>{imageFile&&<small>ไฟล์: {imageFile.name}</small>}<button type="button" disabled={busy||(!draft.trim()&&!imageFile)} onClick={send}>ตอบลูกค้า</button><small role="status">{notice}</small></section>;
+ return <section className="order-chat-staff"><h4>แชทออเดอร์</h4><button type="button" onClick={enableNotifications}>เปิดแจ้งเตือนข้อความใหม่</button><div className="order-chat-messages">{messages.map(item=><p key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'ลูกค้า'}</b> {item.message}{item.image_path&&<ChatImage db={db} orderId={orderId} messageId={item.id} path={item.image_path}/>} </p>)}</div><label>ข้อความ<textarea maxLength={1000} value={draft} onChange={e=>setDraft(e.target.value)}/></label><label>แนบรูป<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setImageFile(e.target.files?.[0]||null)}/></label>{imageFile&&<small>ไฟล์: {imageFile.name}</small>}<button type="button" disabled={busy||(!draft.trim()&&!imageFile)} onClick={send}>ตอบลูกค้า</button><small role="status">{notice}</small></section>;
 }
 
 function ReviewManagementPanel({db}){
@@ -2338,15 +2368,14 @@ function ReviewManagementPanel({db}){
 }
 
 function OrderInteractions({db,history,order,chatEnabled,reviewsEnabled}){
- const [messages,setMessages]=useState([]),[message,setMessage]=useState(''),[comment,setComment]=useState(''),[rating,setRating]=useState(5),[deliveryRating,setDeliveryRating]=useState(5),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[chatImageFile,setChatImageFile]=useState(null),[chatImageUrls,setChatImageUrls]=useState({});
+ const [messages,setMessages]=useState([]),[message,setMessage]=useState(''),[comment,setComment]=useState(''),[rating,setRating]=useState(5),[deliveryRating,setDeliveryRating]=useState(5),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[chatImageFile,setChatImageFile]=useState(null);
  const seen=useRef(new Set()),loaded=useRef(false);
  const completed=order.order_status==='completed';
  useEffect(()=>{if(!chatEnabled)return;let alive=true;async function load(){const {data,error}=await db.rpc('list_customer_chat_messages',{p_order_id:history.id,p_tracking_token:history.token});if(alive&&!error){const rows=Array.isArray(data)?data:[];const incoming=loaded.current?rows.filter(x=>x.sender_type==='staff'&&!seen.current.has(x.id)):[];if(incoming.length){setNotice(`มีข้อความใหม่จากร้าน ${incoming.length} ข้อความ`);void notifyChat('มีข้อความใหม่จากร้าน','เปิดติดตามออเดอร์เพื่ออ่านข้อความ');}seen.current=new Set(rows.map(x=>x.id));loaded.current=true;setMessages(rows);}}load();const timer=setInterval(load,7000);return()=>{alive=false;clearInterval(timer);};},[db,history.id,history.token,chatEnabled]);
- useEffect(()=>{if(!chatEnabled)return;let alive=true;async function loadImages(){const rows=messages.filter(x=>x.image_path&&!chatImageUrls[x.id]);const urls=await Promise.all(rows.map(async item=>{const {data}=await db.functions.invoke('get-chat-image-url',{body:{order_id:history.id,message_id:item.id,tracking_token:history.token}});return [item.id,data?.signed_url||''];}));if(alive&&urls.length)setChatImageUrls(old=>({...old,...Object.fromEntries(urls)}));}loadImages();return()=>{alive=false;};},[db,messages,history.id,history.token,chatEnabled,chatImageUrls]);
  async function enableNotifications(){if(typeof Notification==='undefined')return setNotice('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');const permission=await Notification.requestPermission();setNotice(permission==='granted'?'เปิดแจ้งเตือนข้อความใหม่แล้ว':'ยังไม่ได้อนุญาตการแจ้งเตือน');}
  async function send(){if(busy||(!message.trim()&&!chatImageFile))return;setBusy(true);setNotice('');try{if(chatImageFile){const form=new FormData();form.append('order_id',history.id);form.append('tracking_token',history.token);form.append('message',message.trim());form.append('file',chatImageFile);const {data,error}=await db.functions.invoke('send-chat-image',{body:form});if(error||data?.success!==true)throw error||new Error('ส่งรูปไม่สำเร็จ');setChatImageFile(null);}else{const {data,error}=await db.rpc('send_customer_chat_message',{p_order_id:history.id,p_tracking_token:history.token,p_message:message.trim()});if(error||data!==true)throw error||new Error('ส่งข้อความไม่สำเร็จ');}setMessage('');const result=await db.rpc('list_customer_chat_messages',{p_order_id:history.id,p_tracking_token:history.token});if(!result.error)setMessages(Array.isArray(result.data)?result.data:[]);}catch(e){setNotice(e.message);}finally{setBusy(false);}}
  async function submitReview(){if(busy)return;setBusy(true);setNotice('');try{const {data,error}=await db.rpc('submit_verified_order_review',{p_order_id:history.id,p_tracking_token:history.token,p_rating:rating,p_delivery_rating:order.fulfillment_type==='delivery'?deliveryRating:null,p_comment:comment});if(error||data!==true)throw error||new Error('ส่งรีวิวไม่สำเร็จ');setNotice('ส่งรีวิวแล้ว ขอบคุณค่ะ');}catch(e){setNotice(e.message);}finally{setBusy(false);}}
- return <section className="order-interactions">{chatEnabled&&<details><summary>แชทกับร้าน</summary><button type="button" onClick={enableNotifications}>เปิดแจ้งเตือนข้อความใหม่</button><div className="order-chat-messages">{messages.map(item=><p className={'chat-'+item.sender_type} key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'คุณ'}</b> {item.message}{chatImageUrls[item.id]&&<a href={chatImageUrls[item.id]} target="_blank" rel="noopener noreferrer"><img className="chat-attachment" src={chatImageUrls[item.id]} alt="ภาพจากแชท" loading="lazy"/></a>}</p>)}{!messages.length&&<p>เริ่มส่งข้อความถึงร้าน</p>}</div><label>ข้อความ<textarea maxLength={1000} value={message} onChange={e=>setMessage(e.target.value)}/></label><label>แนบรูป<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setChatImageFile(e.target.files?.[0]||null)}/></label>{chatImageFile&&<small>ไฟล์: {chatImageFile.name}</small>}<button type="button" disabled={busy||(!message.trim()&&!chatImageFile)} onClick={send}>ส่งข้อความ</button></details>}{reviewsEnabled&&completed&&<details><summary>รีวิวออเดอร์</summary><label>คะแนนร้านและอาหาร<select value={rating} onChange={e=>setRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>{order.fulfillment_type==='delivery'&&<label>คะแนนการจัดส่งและพนักงานจัดส่ง<select value={deliveryRating} onChange={e=>setDeliveryRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>}<label>ข้อความรีวิว<textarea maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/></label><button type="button" disabled={busy} onClick={submitReview}>ส่งรีวิว</button></details>}<p role="status">{notice}</p></section>;
+ return <section className="order-interactions">{chatEnabled&&<details><summary>แชทกับร้าน</summary><button type="button" onClick={enableNotifications}>เปิดแจ้งเตือนข้อความใหม่</button><div className="order-chat-messages">{messages.map(item=><p className={'chat-'+item.sender_type} key={item.id}><b>{item.sender_type==='staff'?'ร้าน':'คุณ'}</b> {item.message}{item.image_path&&<ChatImage db={db} orderId={history.id} trackingToken={history.token} messageId={item.id} path={item.image_path}/>} </p>)}{!messages.length&&<p>เริ่มส่งข้อความถึงร้าน</p>}</div><label>ข้อความ<textarea maxLength={1000} value={message} onChange={e=>setMessage(e.target.value)}/></label><label>แนบรูป<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setChatImageFile(e.target.files?.[0]||null)}/></label>{chatImageFile&&<small>ไฟล์: {chatImageFile.name}</small>}<button type="button" disabled={busy||(!message.trim()&&!chatImageFile)} onClick={send}>ส่งข้อความ</button></details>}{reviewsEnabled&&completed&&<details><summary>รีวิวออเดอร์</summary><label>คะแนนร้านและอาหาร<select value={rating} onChange={e=>setRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>{order.fulfillment_type==='delivery'&&<label>คะแนนการจัดส่งและพนักงานจัดส่ง<select value={deliveryRating} onChange={e=>setDeliveryRating(Number(e.target.value))}>{[5,4,3,2,1].map(value=><option key={value} value={value}>{value} ดาว</option>)}</select></label>}<label>ข้อความรีวิว<textarea maxLength={1000} value={comment} onChange={e=>setComment(e.target.value)}/></label><button type="button" disabled={busy} onClick={submitReview}>ส่งรีวิว</button></details>}<p role="status">{notice}</p></section>;
 }
 
 const promotionKinds=[
