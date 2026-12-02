@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {printOrderDocument} from '../src/orderPrint.js';
+
+function render(order, kitchen = false, receipt = {}) {
+  const nodes = [];
+  let prints = 0;
+  const previous = globalThis.window;
+  globalThis.window = {open:()=>({
+    document:{createElement:()=>({}),head:{append(){}},body:{append(el){nodes.push(el.textContent);}}},
+    focus(){},print(){prints++;}
+  })};
+  try {
+    printOrderDocument({orders:order,created_at:'2026-12-01T00:00:00Z', ...receipt}, kitchen, {onError:assert.fail});
+    assert.equal(prints,1);
+    return nodes.filter(Boolean);
+  } finally {
+    if(previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  }
+}
+
+test('delivery without coupon prints fee, merchandise and total on both reprints',()=>{
+  const order={order_number:'QA',total_amount:35,delivery_fee_amount:20};
+  const receipt={method:'cash',online:true};
+  const lines=render(order,false,receipt);
+  assert.deepEqual(lines,render(order,false,receipt));
+  for(const line of ['ยอดสินค้า 15.00 บาท','ค่าจัดส่ง 20.00 บาท','ยอดรับชำระ 35.00 บาท','เงินสด']) assert.ok(lines.includes(line));
+});
+test('cash POS receipt reconciles gift, coupon, cashier and cash change',()=>{
+  const order={order_number:'QA',total_amount:45,subtotal_amount:60,discount_amount:15,promotion_code:'GIFT',
+    order_product_items:[{product_name:'น้ำ',quantity:3,unit_price:15},{product_name:'น้ำ',quantity:1,unit_price:0,note:'ของแถม: GIFT'}]};
+  const lines=render(order,false,{cashier_name:'QA POS',method:'cash',amount:45,received:50,change_amount:5});
+  for(const line of ['ผู้คิดเงิน: QA POS','น้ำ × 1  0.00','ของแถม: GIFT','ส่วนลดรวม −15.00 บาท','ยอดรับชำระ 45.00 บาท','รับ 50.00','ทอน 5.00']) assert.ok(lines.includes(line));
+});
+test('weighted-only kitchen ticket preserves bowl note and ingredient weight',()=>{
+  const order={order_bowls:[{id:'b',bowl_number:1,cooking_method:'dry',bowl_note:'ไม่ใส่ซอส'}],
+    order_items:[{bowl_id:'b',ingredient_name:'เห็ด',weight_grams:200,price:50}]};
+  const lines=render(order,true);
+  assert.ok(lines.includes('เห็ด 200 กรัม'));
+  assert.ok(lines.includes('หมายเหตุ: ไม่ใส่ซอส'));
+  assert.ok(!lines.some(line=>line.includes('ยอดรับชำระ')));
+});
+test('shop settings apply independent widths and preserve an intentionally blank receipt footer',async()=>{
+  const {printOptions}=await import('../src/orderPrint.js');
+  const settings={shop_name:' ร้านทดสอบ ',print_settings:{receipt_width:58,kitchen_width:80,footer:''}};
+  assert.deepEqual(printOptions(settings),{width:'58',shop:'ร้านทดสอบ',footer:''});
+  assert.equal(printOptions(settings,true).width,'80');
+  assert.equal(printOptions({print_settings:{receipt_width:-20}}).width,'80');
+});

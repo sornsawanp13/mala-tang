@@ -18,7 +18,7 @@ Deno.serve(async(req:Request)=>{
    admin.from("order_chat_messages").select("image_path").eq("id",messageId).eq("order_id",orderId).maybeSingle()
   ]);
   if(!settings?.chat_enabled||!order||error||!chat?.image_path||!chat.image_path.startsWith(orderId+"/"))return reply({error:"Image unavailable"},404,origin);
-  if(["completed","cancelled"].includes(order.order_status)){const closed=order.delivery_completed_at||order.completed_at||order.cancelled_at||order.created_at;if(Date.now()-new Date(closed).getTime()>Number(settings.chat_after_close_hours||48)*3600000)return reply({error:"Image unavailable"},403,origin);}
+  if(["completed","cancelled"].includes(order.order_status)){const closed=order.delivery_completed_at||order.completed_at||order.cancelled_at||order.created_at;if(Date.now()-new Date(closed).getTime()>Number(settings.chat_after_close_hours??48)*3600000)return reply({error:"Image unavailable"},403,origin);}
   const signed=await admin.storage.from("chat-images").createSignedUrl(chat.image_path,300);if(signed.error||!signed.data?.signedUrl)return reply({error:"Image unavailable"},404,origin);
   return reply({signed_url:signed.data.signedUrl},200,origin);
  }catch{return reply({error:"Image unavailable"},400,origin);}

@@ -26,7 +26,7 @@ Deno.serve(async(req:Request)=>{
    admin.from("orders").select("order_status,delivery_completed_at,completed_at,cancelled_at,created_at").eq("id",orderId).maybeSingle()
   ]);
   if(se||oe||!settings?.chat_enabled||!order)return reply({error:"ร้านปิดแชทหรือไม่พบออเดอร์"},403,origin);
-  if(["completed","cancelled"].includes(order.order_status)){const closed=order.delivery_completed_at||order.completed_at||order.cancelled_at||order.created_at;if(Date.now()-new Date(closed).getTime()>Number(settings.chat_after_close_hours||48)*3600000)return reply({error:"หมดเวลาแชทของออเดอร์นี้แล้ว"},403,origin);}
+  if(["completed","cancelled"].includes(order.order_status)){const closed=order.delivery_completed_at||order.completed_at||order.cancelled_at||order.created_at;if(Date.now()-new Date(closed).getTime()>Number(settings.chat_after_close_hours??48)*3600000)return reply({error:"หมดเวลาแชทของออเดอร์นี้แล้ว"},403,origin);}
   const file=files[0],image=new Uint8Array(await file.arrayBuffer());if(file.size<1||file.size>MAX_FILE)return reply({error:"รูปต้องมีขนาดไม่เกิน 5 MB"},413,origin);
   if(!["image/jpeg","image/png","image/webp"].includes(file.type)||!validImage(file.type,image))return reply({error:"รองรับเฉพาะรูป JPG, PNG หรือ WebP"},415,origin);
   const ext=file.type==="image/jpeg"?"jpg":file.type==="image/png"?"png":"webp",path=orderId+"/"+crypto.randomUUID()+"."+ext;
