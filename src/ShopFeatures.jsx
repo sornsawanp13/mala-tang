@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {featureImpact} from './featureImpact.mjs';
 import catalog from './featureCatalog.json';
 
 const groups=[...new Set(catalog.map(item=>item.group))];
@@ -57,8 +58,7 @@ export default function ShopFeatures({db,openPromotions}){
         {key==='slip_mode'?<>{label}<select value={draft[key]} onChange={e=>change(key,e.target.value)}>{['required','optional','none'].map(v=><option value={v} key={v}>{valueLabel(v)}</option>)}</select></>:<><input type="checkbox" role="switch" checked={draft[key]===true} onChange={e=>change(key,e.target.checked)}/>{label}</>}
       </label>)}</section>)}</fieldset>
     {!review?<button disabled={!changed.length||busy} onClick={()=>setReview(true)}>ตรวจสอบผลกระทบ</button>:<section><h3>ตรวจสอบก่อนบันทึก</h3><ul>{changed.map(({key,label})=><li key={key}>{label} · {valueLabel(original[key])} → {valueLabel(draft[key])}</li>)}</ul>
-      {(!draft.pos_enabled&&draft.customer_display)&&<p>จอลูกค้าต้องใช้ POS จึงจะรับรายการขายใหม่ได้</p>}
-      {(!draft.promotions_enabled&&draft.promotion_stacking_enabled)&&<p>โปรโมชั่นร่วมกันจะมีผลเมื่อเปิดโปรโมชั่น</p>}
+      {featureImpact(original,draft,labels).map(message=><p key={message}>{message}</p>)}
       {!draft.finance_menu&&<p>เมนูรายงานจะถูกซ่อน ระบบยังบันทึกยอดขายและต้นทุนตามปกติ</p>}
       {!draft.cash_enabled&&!draft.qr_enabled&&(draft.online_enabled||draft.pos_enabled)&&<p role="alert">ต้องเปิดช่องทางชำระเงินอย่างน้อยหนึ่งช่องทาง</p>}
       <button disabled={busy} onClick={()=>setReview(false)}>กลับไปแก้ไข</button><button disabled={busy||(!draft.cash_enabled&&!draft.qr_enabled&&(draft.online_enabled||draft.pos_enabled))} onClick={save}>ยืนยันบันทึก</button></section>}
