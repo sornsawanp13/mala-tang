@@ -22,11 +22,18 @@ begin
     perform set_config('request.jwt.claim.sub',owner_id::text,true);
     perform public.save_shop_features(public.read_shop_features(),jsonb_build_object('slip_mode',mode));
     perform set_config('request.jwt.claim.sub',cashier::text,true);
+    -- Open a QR bill, then close POS and QR before the cashier settles it.
+    perform set_config('request.jwt.claim.sub',owner_id::text,true);
+    perform public.save_shop_features(public.read_shop_features(),'{"pos_enabled":true,"qr_enabled":true}');
+    perform set_config('request.jwt.claim.sub',cashier::text,true);
     request_key:=gen_random_uuid();
     result:=public.pos_checkout_contact(shift_id,request_key,'[]',line,null,15,'promptpay',null,'','');
     sale:=(result->>'order_id')::uuid;
     select total_amount into strict expected from public.orders where id=sale and payment_status='pending' and slip_mode_snapshot=mode;
     if expected<>15 then raise exception 'Unexpected price'; end if;
+    perform set_config('request.jwt.claim.sub',owner_id::text,true);
+    perform public.save_shop_features(public.read_shop_features(),'{"pos_enabled":false,"qr_enabled":false,"cash_enabled":true}');
+    perform set_config('request.jwt.claim.sub',cashier::text,true);
     path:=sale::text||'/pos/'||cashier::text||'/'||gen_random_uuid()::text;
     if mode='required' then
       begin
