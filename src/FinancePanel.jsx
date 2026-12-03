@@ -104,10 +104,12 @@ function UnitCosts({db}) {
   </details>;
 }
 
-export default function FinancePanel({db,userId,onExpenses}) {
-  const [view,setView]=useState(()=>{
+export default function FinancePanel({db,userId,onExpenses,features}) {
+  const [preferredView,setView]=useState(()=>{
     try{const saved=localStorage.getItem('finance-view-'+userId);return Object.hasOwn(modes,saved)?saved:'dashboard';}catch{return 'dashboard';}
   });
+  const available=Object.entries(modes).filter(([key])=>features?.['report_'+key]);
+  const view=available.some(([key])=>key===preferredView)?preferredView:available[0]?.[0];
   const [period,setPeriod]=useState('month'),[anchor,setAnchor]=useState(localToday);
   const [custom,setCustom]=useState(()=>({start:localToday(),end:localToday()}));
   const [target,setTarget]=useState(''),[preferencesReady,setPreferencesReady]=useState(false);
@@ -183,7 +185,7 @@ export default function FinancePanel({db,userId,onExpenses}) {
     finally{setAuditBusy(false);}
   }
   const data=valid && report?.start===start && report?.end===end ?report.data:null;
-  const model=data?reportModel(data,period,view,goal):null;
+  const model=data&&view?reportModel(data,period,view,goal):null;
   const auditData=audit?.start===start&&audit?.end===end?audit.data:null;
   async function exportReport(format){
     try{
@@ -192,6 +194,7 @@ export default function FinancePanel({db,userId,onExpenses}) {
     }catch(error){setNotice('ส่งออกไม่สำเร็จ '+error.message);}
   }
 
+  if(!view)return <p>ร้านปิดการแสดงรายงานทุกแบบ</p>;
   return <section className="finance-panel">
     <h2>รายงานการเงิน</h2>
     <div className="finance-controls">
@@ -203,7 +206,7 @@ export default function FinancePanel({db,userId,onExpenses}) {
         <label>ถึง<input type="date" value={custom.end} onChange={event=>setCustom(old=>({...old,end:event.target.value}))}/></label>
       </>:<label>วันที่อ้างอิง<input type="date" value={anchor} onChange={event=>setAnchor(event.target.value)}/></label>}
       <label>รูปแบบรายงาน<select value={view} onChange={event=>changeView(event.target.value)}>
-        {Object.entries(modes).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        {available.map(([value,label])=><option key={value} value={value}>{label}</option>)}
       </select></label>
       <button type="button" disabled={saving||!preferencesReady} onClick={savePreferences}>บันทึกเป็นค่าเริ่มต้นของบัญชี</button>
     </div>

@@ -1,0 +1,287 @@
+[
+  {
+    "key": "online_enabled",
+    "label": "สั่งอาหารออนไลน์",
+    "group": "ช่องทางขาย"
+  },
+  {
+    "key": "dine_in",
+    "label": "รับประทานที่ร้าน",
+    "group": "ช่องทางขาย"
+  },
+  {
+    "key": "takeaway",
+    "label": "สั่งกลับบ้าน",
+    "group": "ช่องทางขาย"
+  },
+  {
+    "key": "delivery_enabled",
+    "label": "รับออเดอร์จัดส่ง",
+    "group": "ช่องทางขาย"
+  },
+  {
+    "key": "pos_enabled",
+    "label": "POS หน้าร้าน",
+    "group": "ช่องทางขาย"
+  },
+  {
+    "key": "weighted_sales",
+    "label": "หม่าล่าชั่งน้ำหนัก",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "product_sales",
+    "label": "สินค้าขายเป็นชิ้น",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "product_only",
+    "label": "สั่งเฉพาะสินค้าขายเป็นชิ้น",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "mixed_sales",
+    "label": "ตะกร้าแบบผสม",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "show_images",
+    "label": "แสดงรูปสินค้า",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "is_enabled",
+    "label": "เลือกน้ำจิ้ม",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "cash_enabled",
+    "label": "เงินสด",
+    "group": "การชำระเงิน"
+  },
+  {
+    "key": "qr_enabled",
+    "label": "PromptPay QR",
+    "group": "การชำระเงิน"
+  },
+  {
+    "key": "slip_mode",
+    "label": "การแนบสลิป",
+    "group": "การชำระเงิน"
+  },
+  {
+    "key": "cod_enabled",
+    "label": "เก็บเงินปลายทาง",
+    "group": "การชำระเงิน"
+  },
+  {
+    "key": "promotions_enabled",
+    "label": "โปรโมชั่น",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promotion_stacking_enabled",
+    "label": "ใช้โปรโมชั่นร่วมกัน",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "require_delivery_proof",
+    "label": "บังคับแนบหลักฐานจัดส่ง",
+    "group": "ระบบจัดส่ง"
+  },
+  {
+    "key": "chat_enabled",
+    "label": "แชทออเดอร์",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "reviews_enabled",
+    "label": "รีวิวร้าน",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "require_order_acceptance",
+    "label": "ร้านต้องตอบรับออเดอร์",
+    "group": "ระบบจัดการร้าน"
+  },
+  {
+    "key": "inventory_menu",
+    "label": "แสดงเมนูสต็อก",
+    "group": "ระบบจัดการร้าน"
+  },
+  {
+    "key": "recipes_menu",
+    "label": "แสดงเมนูสูตรผลิต",
+    "group": "ระบบจัดการร้าน"
+  },
+  {
+    "key": "finance_menu",
+    "label": "แสดงเมนูการเงิน",
+    "group": "ระบบจัดการร้าน"
+  },
+  {
+    "key": "report_summary",
+    "label": "สรุปรายรับรายจ่าย",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_chart",
+    "label": "กราฟกำไร–ขาดทุน",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_calendar",
+    "label": "ปฏิทินยอดขาย",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_ledger",
+    "label": "สมุดบัญชี",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_product",
+    "label": "กำไรแยกตามสินค้าและวัตถุดิบ",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_expense",
+    "label": "รายจ่ายแยกตามหมวดหมู่",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_target",
+    "label": "เป้าหมายยอดขายและจุดคุ้มทุน",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_orders",
+    "label": "กำไรแยกตามออเดอร์",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_loss",
+    "label": "รายการขายขาดทุน",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "report_dashboard",
+    "label": "แดชบอร์ดผู้บริหาร",
+    "group": "รายงานการเงิน"
+  },
+  {
+    "key": "customer_display",
+    "label": "จอแสดงผลลูกค้า",
+    "group": "POS และอุปกรณ์"
+  },
+  {
+    "key": "print_receipt",
+    "label": "พิมพ์ใบเสร็จ",
+    "group": "POS และอุปกรณ์"
+  },
+  {
+    "key": "print_kitchen",
+    "label": "พิมพ์ใบสั่งครัว",
+    "group": "POS และอุปกรณ์"
+  },
+  {
+    "key": "display_qr",
+    "label": "แสดง QR บนจอลูกค้า",
+    "group": "POS และอุปกรณ์"
+  },
+  {
+    "key": "coupons_enabled",
+    "label": "กรอกรหัสคูปอง",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_percent",
+    "label": "ลดเป็นเปอร์เซ็นต์",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_fixed",
+    "label": "ลดเป็นจำนวนเงิน",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_minimum_amount",
+    "label": "ซื้อครบตามยอด",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_minimum_weight",
+    "label": "ซื้อครบตามน้ำหนัก",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_buy_x_get_y",
+    "label": "ซื้อ X แถม Y",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_bundle",
+    "label": "ชุดราคาพิเศษ",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_product",
+    "label": "ลดเฉพาะสินค้า",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_category",
+    "label": "ลดเฉพาะหมวดหมู่",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_schedule",
+    "label": "โปรโมชั่นตามเวลา",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "promo_delivery",
+    "label": "ส่วนลดค่าจัดส่ง",
+    "group": "โปรโมชั่นและการตลาด"
+  },
+  {
+    "key": "chat_images",
+    "label": "ภาพในแชท",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "chat_alerts",
+    "label": "แจ้งเตือนข้อความ",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "review_reply",
+    "label": "ตอบกลับรีวิว",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "driver_reviews",
+    "label": "รีวิวการจัดส่ง",
+    "group": "สื่อสารกับลูกค้า"
+  },
+  {
+    "key": "expenses_enabled",
+    "label": "บันทึกรายจ่าย",
+    "group": "ระบบจัดการร้าน"
+  },
+  {
+    "key": "multiple_bowls",
+    "label": "สั่งหลายถ้วย",
+    "group": "สินค้าและการสั่งอาหาร"
+  },
+  {
+    "key": "hold_bills",
+    "label": "พักบิลใหม่",
+    "group": "POS และอุปกรณ์"
+  },
+  {
+    "key": "signage_ads",
+    "label": "แสดงป้ายประชาสัมพันธ์",
+    "group": "POS และอุปกรณ์"
+  }
+]
