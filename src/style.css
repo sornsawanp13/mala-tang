@@ -137,3 +137,5 @@
 .delivery-map:active{cursor:grabbing}.delivery-map-pin{position:absolute;left:50%;top:50%;z-index:2;transform:translate(-50%,-82%);font-size:32px;filter:drop-shadow(0 2px 2px #fff);pointer-events:none}
 .delivery-map-controls{position:absolute;z-index:3;right:10px;top:10px;display:grid;gap:6px}.delivery-map-controls button{width:42px;height:42px;padding:0;font-size:25px;background:#fff;color:#9c111c;box-shadow:0 2px 8px #0003}
 @media(max-width:540px){.delivery-coordinate-fields{grid-template-columns:1fr}}
+
+[hidden] { display: none !important; }

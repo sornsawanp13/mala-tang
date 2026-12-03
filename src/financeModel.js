@@ -76,3 +76,13 @@ function reportModel(data,period,view,target) {
 }
 
 export {dateRange,orderColumns,orderRow,parse,reportModel};
+
+
+export function visibleFinanceTable(table, view, costs, goals) {
+  const [columns, originalRows]=table;
+  const sensitive=label=>/ต้นทุน|กำไร|ขาดทุน|จุดคุ้มทุน/.test(label);
+  const indices=columns.map((_,i)=>i).filter(i=>costs||!sensitive(columns[i].label));
+  const metrics=['target','summary','dashboard'].includes(view);
+  const rows=originalRows.filter(row=>(!metrics||costs||!sensitive(row[0]))&&(view!=='target'||goals||!row[0].includes('เป้าหมาย')));
+  return [indices.map(i=>columns[i]),rows.map(row=>indices.map(i=>row[i]))];
+}

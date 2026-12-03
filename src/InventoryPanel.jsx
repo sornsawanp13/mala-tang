@@ -32,7 +32,7 @@ async function loadTable(db,table) {
     if(page.length<size)return rows;
   }
 }
-function stockRows(data,today) {
+function stockRows(data,today,alerts) {
   const unitMap=new Map(data.inventory_units.map(u=>[u.id,u.name]));
   const categories=new Map(data.product_categories.map(c=>[c.id,c.name]));
   const costs=new Map(data.inventory_costs.map(r=>[r.ingredient_id?'ingredient:'+r.ingredient_id:'product:'+r.product_id,r.unit_cost]));
@@ -54,7 +54,7 @@ function stockRows(data,today) {
     const expired=lots.filter(lot=>lot.expires_on&&lot.expires_on<today).reduce((n,lot)=>n+Number(lot.remaining),0);
     const available=r.stock==null?null:Math.max(0,Number(r.stock)-expired);
     const expiring=lots.filter(lot=>lot.expires_on&&Number(lot.remaining)>0).map(lot=>lot.expires_on).sort()[0]||null;
-    const status=!r.active?'archived':expired>0?'expired':available==null?'unknown':available===0?'empty':r.threshold!=null&&r.alert_enabled!==false&&available<=Number(r.threshold)?'low':'normal';
+    const status=!r.active?'archived':expired>0?'expired':available==null?'unknown':available===0?'empty':alerts&&r.threshold!=null&&r.alert_enabled!==false&&available<=Number(r.threshold)?'low':'normal';
     const displayFactor=data.inventory_unit_conversions.find(c=>c.resource_id===r.id&&c.unit_id===r.display_unit_id)?.base_quantity;
     const display=r.kind==='resource'&&r.stock!=null&&r.display_unit_id!==r.base_unit_id&&displayFactor>0
       ? {value:Number(r.stock)/Number(displayFactor),unit:unitMap.get(r.display_unit_id)} : null;
@@ -290,11 +290,13 @@ export function Categories({data,db,run}) {
   </details>;
 }
 const historyColumns=['วันเวลา (ไทย)','รายการ','ประเภท','จำนวนเปลี่ยนแปลง','ก่อน','หลัง','ต้นทุนต่อหน่วยหลัก','ล็อต','ออเดอร์','ผู้ดำเนินการ','หมายเหตุ'];
-function StockHistory({db,row,revision}) {
+function StockHistory({db,row,revision,showCosts}) {
   const [start,setStart]=useState(thaiToday),[end,setEnd]=useState(thaiToday),[history,setHistory]=useState(null),[error,setError]=useState('');
   const [filtered,setFiltered]=useState(false),[busy,setBusy]=useState(false);
   const key=[start,end,filtered?row?.key:'',revision].join('|');
-  const rows=history?.key===key?history.rows:null;
+  const keep=(value,index)=>showCosts||index!==6;
+  const columns=historyColumns.filter(keep);
+  const rows=history?.key===key?history.rows.map(row=>row.filter(keep)):null;
   async function load(event){
     event.preventDefault();setBusy(true);setError('');
     try{
@@ -311,12 +313,12 @@ function StockHistory({db,row,revision}) {
       <button disabled={busy}>โหลดประวัติ</button>
     </form>
     {error&&<p role="alert">{error}</p>}
-    {rows&&<><div className="finance-controls">{['xlsx','csv'].map(format=><button key={format} type="button" onClick={()=>exportFinance(format,'stock-history-'+start+'_'+end,historyColumns,rows).catch(e=>setError(e.message))}>ส่งออก {format==='xlsx'?'Excel':'CSV'}</button>)}</div>
-      {rows.length?<div className="finance-table"><table><thead><tr>{historyColumns.map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((record,i)=><tr key={i}>{record.map((cell,j)=><td key={j}>{cell??'—'}</td>)}</tr>)}</tbody></table></div>:<p>ไม่มีการเคลื่อนไหวในช่วงนี้</p>}</>}
+    {rows&&<><div className="finance-controls">{['xlsx','csv'].map(format=><button key={format} type="button" onClick={()=>exportFinance(format,'stock-history-'+start+'_'+end,columns,rows).catch(e=>setError(e.message))}>ส่งออก {format==='xlsx'?'Excel':'CSV'}</button>)}</div>
+      {rows.length?<div className="finance-table"><table><thead><tr>{columns.map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{rows.map((record,i)=><tr key={i}>{record.map((cell,j)=><td key={j}>{cell??'—'}</td>)}</tr>)}</tbody></table></div>:<p>ไม่มีการเคลื่อนไหวในช่วงนี้</p>}</>}
   </details>;
 }
 
-export default function InventoryPanel({db,userId,onRecipes,onFinance}) {
+export default function InventoryPanel({db,features,userId,onRecipes,onFinance}) {
   const [data,setData]=useState(null),[view,setView]=useState('dashboard'),[activeKey,setActiveKey]=useState('');
   const [search,setSearch]=useState(''),[type,setType]=useState(''),[editor,setEditor]=useState(null);
   const [status,setStatus]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
@@ -341,7 +343,7 @@ export default function InventoryPanel({db,userId,onRecipes,onFinance}) {
     finally{setBusy(false);}
   }
   const today=thaiToday();
-  const rows=data?stockRows(data,today):[];
+  const rows=data?stockRows(data,today,features?.low_stock_alert).map(row=>features?.show_costs?row:{...row,cost:null}):[];
   const visible=rows.filter(row=>(!type||row.type===type)&&[row.name,row.categoryName].some(value=>value.toLowerCase().includes(search.trim().toLowerCase())));
   const selected=rows.find(row=>row.key===activeKey);
   const coming=rows.filter(r=>r.active&&r.expiring&&r.expiring>=today&&Date.parse(r.expiring)-Date.parse(today)<=7*86400000);
@@ -365,7 +367,7 @@ export default function InventoryPanel({db,userId,onRecipes,onFinance}) {
   const itemDetail=selected?<div className="stock-item-detail">
     <h3>{selected.name}</h3>
     <p>คงเหลือ {quantity(selected.stock)} {selected.unit} · ใช้ได้ {quantity(selected.available)} {selected.unit}</p>
-    <p>ต้นทุนเฉลี่ยต่อ{selected.unit} {selected.cost==null?'ยังไม่ทราบ':quantity(selected.cost)+' บาท'}</p>
+    <p hidden={!features?.show_costs}>ต้นทุนเฉลี่ยต่อ{selected.unit} {selected.cost==null?'ยังไม่ทราบ':quantity(selected.cost)+' บาท'}</p>
     {selected.display&&<p>แสดงในหน่วยที่เลือก {quantity(selected.display.value)} {selected.display.unit}</p>}
     <Status row={selected}/>
     <div className="finance-controls"><button type="button" onClick={()=>setEditor({kind:selected.kind,row:selected})}>แก้ไขข้อมูล</button><button type="button" onClick={()=>archive(selected)}>{selected.active?'เก็บเข้าประวัติ':selected.kind==='resource'?'เปิดใช้งาน':'เปิดขาย'}</button></div>
@@ -376,8 +378,8 @@ export default function InventoryPanel({db,userId,onRecipes,onFinance}) {
     <h2>สต็อกและวัตถุดิบ</h2>
     <p role="status">{status||(!data?'กำลังโหลดรายการ…':'')}</p>
     <div className="finance-controls">
-      <button type="button" onClick={onRecipes}>จัดการสูตรผลิต</button>
-      <button type="button" onClick={onFinance}>ต้นทุนและรายงานการเงิน</button>
+      <button hidden={!features?.recipes_menu} type="button" onClick={onRecipes}>จัดการสูตรผลิต</button>
+      <button hidden={!features?.finance_menu} type="button" onClick={onFinance}>ต้นทุนและรายงานการเงิน</button>
       <button type="button" disabled={busy} onClick={()=>run(async()=>{})}>รีเฟรช</button>
     </div>
     {data&&<fieldset disabled={busy} className="stock-fieldset">
@@ -400,6 +402,6 @@ export default function InventoryPanel({db,userId,onRecipes,onFinance}) {
       <StockViews rows={visible} view={view} onSelect={select} quick={saveThreshold}>{itemDetail}</StockViews>
       {view!=='split'&&selected&&itemDetail}
     </fieldset>}
-    <StockHistory db={db} row={selected} revision={revision}/>
+    <StockHistory showCosts={features?.show_costs} db={db} row={selected} revision={revision}/>
   </section>;
 }

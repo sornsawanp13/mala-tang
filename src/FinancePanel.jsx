@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {dateRange,orderColumns,orderRow,parse,reportModel} from './financeModel.js';
+import {dateRange,orderColumns,orderRow,parse,reportModel,visibleFinanceTable} from './financeModel.js';
 import {exportFinance} from './financeExport';
 
 const modes = {
@@ -108,7 +108,7 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
   const [preferredView,setView]=useState(()=>{
     try{const saved=localStorage.getItem('finance-view-'+userId);return Object.hasOwn(modes,saved)?saved:'dashboard';}catch{return 'dashboard';}
   });
-  const available=Object.entries(modes).filter(([key])=>features?.['report_'+key]);
+  const available=Object.entries(modes).filter(([key])=>features?.['report_'+key]&&(features.show_costs||!['loss','chart'].includes(key))&&(key!=='target'||features.show_costs||features.sales_goals));
   const view=available.some(([key])=>key===preferredView)?preferredView:available[0]?.[0];
   const [period,setPeriod]=useState('month'),[anchor,setAnchor]=useState(localToday);
   const [custom,setCustom]=useState(()=>({start:localToday(),end:localToday()}));
@@ -150,7 +150,7 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
     setSaving(true);setNotice('');
     try{
       const {error}=await db.from('finance_preferences_327').upsert({
-        user_id:userId,report_view:view,report_period:period,sales_target:goal
+        user_id:userId,report_view:view,report_period:period,...(features?.sales_goals?{sales_target:goal}:{})
       });
       if(error)throw error;
       setNotice('บันทึกการตั้งค่าสำหรับบัญชีนี้แล้ว');
@@ -186,10 +186,12 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
   }
   const data=valid && report?.start===start && report?.end===end ?report.data:null;
   const model=data&&view?reportModel(data,period,view,goal):null;
+  const table=model?visibleFinanceTable(model.table,view,features?.show_costs,features?.sales_goals):null;
+  const recent=data?visibleFinanceTable([orderColumns,data.orders.slice(-10).reverse().map(orderRow)],'orders',features?.show_costs,true):null;
   const auditData=audit?.start===start&&audit?.end===end?audit.data:null;
   async function exportReport(format){
     try{
-      const [columns,rows]=model.table;
+      const [columns,rows]=table;
       await exportFinance(format,'finance-'+view+'-'+start+'_'+end,columns.map(c=>c.label),rows);
     }catch(error){setNotice('ส่งออกไม่สำเร็จ '+error.message);}
   }
@@ -211,7 +213,7 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
       <button type="button" disabled={saving||!preferencesReady} onClick={savePreferences}>บันทึกเป็นค่าเริ่มต้นของบัญชี</button>
     </div>
     <div className="finance-controls">
-      <button type="button" onClick={onExpenses}>บันทึกรายจ่าย / ตั้งหมวดหมู่</button>
+      <button hidden={!features?.expenses_enabled} type="button" onClick={onExpenses}>บันทึกรายจ่าย / ตั้งหมวดหมู่</button>
       <button type="button" disabled={!valid||loading} onClick={()=>setRefresh(value=>value+1)}>โหลดใหม่</button>
       <button type="button" disabled={!model||loading} onClick={()=>exportReport('xlsx')}>ส่งออก Excel</button>
       <button type="button" disabled={!model||loading} onClick={()=>exportReport('csv')}>ส่งออก CSV</button>
@@ -226,15 +228,15 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
         <button disabled={saving}>บันทึกรายรับอื่น</button>
       </form>
     </details>
-    <UnitCosts db={db}/>
+    {features?.show_costs&&<UnitCosts db={db}/>}
     <details className="finance-section">
       <summary>ตรวจสอบยอดรับเงิน POS</summary>
       <button type="button" disabled={!valid||auditBusy} onClick={loadAudit}>ตรวจสอบยอด POS</button>
       {auditError&&<p role="alert">{auditError}</p>}
       {auditData&&<>
         <p>จำนวนใบรับเงิน {auditData.receipts} · เงินสด {amount(auditData.cash)} · PromptPay {amount(auditData.promptpay)}</p>
-        <p>ต้นทุนที่บันทึก {amount(auditData.recorded_cost)} · ต้นทุนไม่ครบ {auditData.incomplete_cost} บิล · ขาดข้อมูลต้นทุน {auditData.missing_snapshot} บิล · ยอดหรือสถานะไม่ตรง {auditData.exceptions} บิล</p>
-        <p>กำไรขั้นต้น {Number(auditData.incomplete_cost)===0&&Number(auditData.exceptions)===0?amount(Number(auditData.cash)+Number(auditData.promptpay)-Number(auditData.recorded_cost)):'ยังสรุปไม่ได้'}</p>
+        {features?.show_costs&&<><p>ต้นทุนที่บันทึก {amount(auditData.recorded_cost)} · ต้นทุนไม่ครบ {auditData.incomplete_cost} บิล · ขาดข้อมูลต้นทุน {auditData.missing_snapshot} บิล · ยอดหรือสถานะไม่ตรง {auditData.exceptions} บิล</p>
+        <p>กำไรขั้นต้น {Number(auditData.incomplete_cost)===0&&Number(auditData.exceptions)===0?amount(Number(auditData.cash)+Number(auditData.promptpay)-Number(auditData.recorded_cost)):'ยังสรุปไม่ได้'}</p></>}
       </>}
     </details>
     {notice&&<p role="status">{notice}</p>}
@@ -244,8 +246,8 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
     {model&&!loading&&<>
       <h3>{modes[view]}</h3>
       <p>{start} ถึง {end} · {model.totals.orders} ออเดอร์ที่รับเงินแล้ว · เวลาไทย</p>
-      <p className="sub">{scopeLabel}</p>
-      {(model.totals.incomplete>0||model.totals.incomplete_full>0)&&<p className="finance-warning" role="status">
+      {features?.show_costs&&<p className="sub">{scopeLabel}</p>}
+      {features?.show_costs&&(model.totals.incomplete>0||model.totals.incomplete_full>0)&&<p className="finance-warning" role="status">
         {model.totals.incomplete>0&&<>มี {model.totals.incomplete} ออเดอร์ที่ต้นทุนในขอบเขตรายงานไม่ครบ กำไรในช่วงที่เกี่ยวข้องจะแสดงว่ายังไม่ทราบ<br/></>}
         {model.totals.incomplete_full>0&&<>กำไรตามต้นทุนที่บันทึกอาจยังขาดค่าน้ำซุป น้ำจิ้ม หรือบรรจุภัณฑ์ที่ร้านยังไม่ได้ผูกต้นทุน</>}
       </p>}
@@ -253,15 +255,15 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
       {data.orders.some(row=>row.receipt_mismatch)&&<p className="finance-warning">พบยอดใบรับเงิน POS ต่างจากยอดออเดอร์ ใช้ยอดออเดอร์ในรายงาน กรุณาตรวจสอบยอด POS</p>}
       {view==='chart'?<Chart rows={model.daily}/>:view==='calendar'?<Calendar rows={data.daily}/>:<>
         {view==='target'&&<>
-          <label>เป้าหมายยอดขายสำหรับช่วงที่เลือก (บาท)<input type="number" min="0.01" max="999999999999.99" step="0.01" value={target} onChange={event=>setTarget(event.target.value)}/></label>
-          <p>{model.totals.unclassified>0?'ระบุรายจ่ายคงที่หรือผันแปรให้ครบทุกรายการก่อนคำนวณจุดคุ้มทุน':model.totals.incomplete>0?'ต้องมีต้นทุนขายครบก่อนคำนวณจุดคุ้มทุน':model.margin==null?'ยังไม่มีข้อมูลยอดขายสำหรับคำนวณจุดคุ้มทุน':model.margin<=0?'ส่วนเกินจากการขายไม่เป็นบวก จึงยังไม่มีจุดคุ้มทุนในอัตราปัจจุบัน':'ใช้รายจ่ายคงที่หารด้วยอัตราส่วนเกินจากยอดขายตามต้นทุนที่บันทึก'}</p>
+          <label hidden={!features?.sales_goals}>เป้าหมายยอดขายสำหรับช่วงที่เลือก (บาท)<input type="number" min="0.01" max="999999999999.99" step="0.01" value={target} onChange={event=>setTarget(event.target.value)}/></label>
+          <p hidden={!features?.show_costs}>{model.totals.unclassified>0?'ระบุรายจ่ายคงที่หรือผันแปรให้ครบทุกรายการก่อนคำนวณจุดคุ้มทุน':model.totals.incomplete>0?'ต้องมีต้นทุนขายครบก่อนคำนวณจุดคุ้มทุน':model.margin==null?'ยังไม่มีข้อมูลยอดขายสำหรับคำนวณจุดคุ้มทุน':model.margin<=0?'ส่วนเกินจากการขายไม่เป็นบวก จึงยังไม่มีจุดคุ้มทุนในอัตราปัจจุบัน':'ใช้รายจ่ายคงที่หารด้วยอัตราส่วนเกินจากยอดขายตามต้นทุนที่บันทึก'}</p>
         </>}
         {view==='loss'&&<p>แสดงรายการที่พบราคาขายต่ำกว่าต้นทุนต่อหน่วย ณ เวลาขาย รายการที่ขาดต้นทุนตรวจสอบได้ในรายงานสินค้าและวัตถุดิบ</p>}
         {view==='dashboard'?<>
-          <div className="finance-kpis">{model.table[1].map(([label,value])=><div key={label}><span>{label}</span><b className={value<0?'finance-negative':''}>{amount(value)}</b></div>)}</div>
-          <h4>แนวโน้มกำไร–ขาดทุน</h4><Chart rows={model.daily}/>
-          <h4>รายการขายล่าสุด</h4><Table columns={orderColumns} rows={data.orders.slice(-10).reverse().map(orderRow)}/>
-        </>:<Table columns={model.table[0]} rows={model.table[1]}/>}
+          <div className="finance-kpis">{table[1].map(([label,value])=><div key={label}><span>{label}</span><b className={value<0?'finance-negative':''}>{amount(value)}</b></div>)}</div>
+          {features?.show_costs&&<><h4>แนวโน้มกำไร–ขาดทุน</h4><Chart rows={model.daily}/></>}
+          <h4>รายการขายล่าสุด</h4><Table columns={recent[0]} rows={recent[1]}/>
+        </>:<Table columns={table[0]} rows={table[1]}/>}
       </>}
     </>}
   </section>;

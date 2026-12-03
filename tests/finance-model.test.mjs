@@ -38,3 +38,11 @@ test('Incomplete costs suppress profit and break-even',()=>{
   assert.equal(reportModel(unknown,'day','summary',null).totals.net,null);
   assert.equal(reportModel(unknown,'day','target',null).table[1].at(-1)[1],null);
 });
+
+test('hidden costs and sales goals are omitted from the report and export table', async()=>{
+  const {visibleFinanceTable}=await import('../src/financeModel.js');
+  const metrics=[[{label:'รายการ'},{label:'ยอด'}],[['ยอดขาย',50],['ต้นทุนขายที่บันทึก',10],['กำไรขั้นต้น',40],['เป้าหมายยอดขาย',100]]];
+  assert.deepEqual(visibleFinanceTable(metrics,'target',false,false)[1],[['ยอดขาย',50]]);
+  const orders=[[{label:'ออเดอร์'},{label:'กำไรขั้นต้น'},{label:'ยอดขาย'}],[['MT-QA',40,50]]];
+  assert.deepEqual(visibleFinanceTable(orders,'orders',false,true)[1],[['MT-QA',50]]);
+});

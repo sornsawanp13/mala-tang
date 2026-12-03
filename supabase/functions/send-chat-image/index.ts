@@ -21,10 +21,12 @@ Deno.serve(async(req:Request)=>{
   if(typeof orderId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)||typeof token!=="string"||!/^[a-f0-9]{64}$/.test(token)||files.length!==1||!(files[0] instanceof File))return reply({error:"ข้อมูลภาพแชทไม่ถูกต้อง"},400,origin);
   const message=typeof raw==="string"?raw.trim():"";if(message.length>1000)return reply({error:"ข้อความยาวเกิน 1000 ตัวอักษร"},400,origin);
   const tracked=await admin.rpc("track_order",{p_order_id:orderId,p_tracking_token:token});if(tracked.error||tracked.data?.order_id!==orderId)return reply({error:"รหัสติดตามไม่ถูกต้อง"},403,origin);
-  const [{data:settings,error:se},{data:order,error:oe}]=await Promise.all([
+  const [{data:settings,error:se},{data:order,error:oe},{data:features,error:fe}]=await Promise.all([
    admin.from("shop_settings").select("chat_enabled,chat_after_close_hours").eq("id",1).maybeSingle(),
-   admin.from("orders").select("order_status,delivery_completed_at,completed_at,cancelled_at,created_at").eq("id",orderId).maybeSingle()
+   admin.from("orders").select("order_status,delivery_completed_at,completed_at,cancelled_at,created_at").eq("id",orderId).maybeSingle(),
+   admin.from("sales_configuration").select("chat_images").eq("id",1).single()
   ]);
+  if(fe||features?.chat_images!==true)return reply({error:"ร้านปิดการส่งภาพในแชท"},403,origin);
   if(se||oe||!settings?.chat_enabled||!order)return reply({error:"ร้านปิดแชทหรือไม่พบออเดอร์"},403,origin);
   if(["completed","cancelled"].includes(order.order_status)){const closed=order.delivery_completed_at||order.completed_at||order.cancelled_at||order.created_at;if(Date.now()-new Date(closed).getTime()>Number(settings.chat_after_close_hours??48)*3600000)return reply({error:"หมดเวลาแชทของออเดอร์นี้แล้ว"},403,origin);}
   const file=files[0],image=new Uint8Array(await file.arrayBuffer());if(file.size<1||file.size>MAX_FILE)return reply({error:"รูปต้องมีขนาดไม่เกิน 5 MB"},413,origin);
