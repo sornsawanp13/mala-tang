@@ -361,6 +361,7 @@ function App() {
   const [checkingAdmin, setCheckingAdmin] = useState(false);
   const [adminTab, setAdminTab] = useState('orders');
   const [orders, setOrders] = useState([]);
+  const [ordersLoaded,setOrdersLoaded]=useState(false);
   const [deliveryStaff,setDeliveryStaff]=useState([]);
   const [clock,setClock]=useState(Date.now());
   const [historySearch,setHistorySearch]=useState('');
@@ -971,10 +972,19 @@ function App() {
     setNotice('ออกจากระบบแล้ว');
   }
 
+  const orderAccess = JSON.stringify([adminAccount?.role,adminAccount?.permissions]);
+  useEffect(()=>{
+    setOrdersLoaded(false);
+    if(page!=='admin'||adminTab!=='orders'||!isAdmin)return;
+    loadOrders();
+    return ()=>{orderAccessEpoch.current++;};
+  },[page,adminTab,isAdmin,session?.user?.id,orderAccess]);
+
   async function loadOrders() {
     if (!db || !session || !isAdmin) return;
 
-    const epoch = orderAccessEpoch.current;
+    const epoch = ++orderAccessEpoch.current;
+    setOrdersLoaded(false);
     const { data, error } = await db
       .from('orders')
       .select('*,order_items(*),order_bowls(*),order_product_items(id,product_name,quantity,unit_price,note)')
@@ -996,7 +1006,7 @@ function App() {
     }
     // order_sauces has its own RLS policy; show a warning if admin SELECT is denied.
     const ids = orderList.map(x => x.id);
-    if (!ids.length) return setOrders([]);
+    if (!ids.length) {setOrders([]);setOrdersLoaded(true);return;}
     const [saucesResult,proofsResult] = await Promise.all([
       db.from('order_sauces').select('*').in('order_id', ids).order('cup_number'),
       db.from('delivery_proofs').select('id,order_id,storage_path,note,latitude,longitude,created_at').in('order_id', ids).order('created_at')
@@ -1012,6 +1022,7 @@ function App() {
     if(proofsResult.error)setNotice('โหลดใบสั่งได้ แต่โหลดหลักฐานจัดส่งไม่ได้: '+proofsResult.error.message);
     const proofMap={};for(const proof of proofsResult.data||[])(proofMap[proof.order_id]||=[]).push(proof);
     setOrders(orderList.map(x => ({ ...x, order_sauces: sauceMap[x.id] || [], delivery_proofs:proofMap[x.id]||[] })));
+    setOrdersLoaded(true);
   }
 
   async function orderAction(order, action, approve) {
@@ -1770,7 +1781,7 @@ function App() {
                     <label>ค้นหาประวัติ<input value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="เลขออเดอร์"/></label>
                     <label>วันที่รับออเดอร์<input type="date" value={historyDate} onChange={e=>setHistoryDate(e.target.value)}/></label>
                     <h3>ออเดอร์ที่กำลังดำเนินการ ({activeOrders.length})</h3>
-                    {!activeOrders.length && <p style={{textAlign:'center',padding:20}}>✓ ไม่มีออเดอร์ที่กำลังดำเนินการ</p>}
+                    {ordersLoaded && !activeOrders.length && <p style={{textAlign:'center',padding:20}}>✓ ไม่มีออเดอร์ที่กำลังดำเนินการ</p>}
                     {[...activeOrders,...pastOrders].map((order,index) => {
                       const closed=closedOrder(order);
                       const color=({pending:'#b91c1c',preparing:'#cc802d',ready:'#367b40',delivering:'#2563eb',arrived:'#367b40'})[order.order_status]||'#666';
@@ -1877,7 +1888,7 @@ function App() {
                         {closed ? <details className="panel" style={{padding:12,marginBottom:8}}><summary style={{cursor:'pointer'}}><b>{order.order_status==='completed'?'✓':'×'} {order.order_number} · {money(order.total_amount)} บาท</b><small> {order.order_bowls?.length||1} ถ้วย · {statusLabel}</small></summary>{body}</details> : <article className="order" style={{border:`2px solid ${color}`,padding:12,marginBottom:16,display:'block'}}><div style={{background:color,color:'#fff',padding:14,borderRadius:8}}><div className="line"><strong style={{fontSize:22}}>{order.order_number}</strong><b>{statusLabel}</b></div><p>รับออเดอร์มาแล้ว {elapsed(order)} นาที</p><b>{money(order.total_amount)} บาท</b></div>{body}</article>}
                       </React.Fragment>;
                     })}
-                    {!pastOrders.length && <p>ไม่มีประวัติออเดอร์ที่ตรงกับการค้นหา</p>}
+                    {ordersLoaded && !pastOrders.length && <p>ไม่มีประวัติออเดอร์ที่ตรงกับการค้นหา</p>}
 
                   </>
                 ) : adminTab === 'soups' ? (owner?<>
