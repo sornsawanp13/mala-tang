@@ -30,6 +30,12 @@ begin
     result:=public.pos_checkout_contact(shift_id,request_key,'[]',line,null,15,'promptpay',null,'','');
     sale:=(result->>'order_id')::uuid;
     select total_amount into strict expected from public.orders where id=sale and payment_status='pending' and slip_mode_snapshot=mode;
+    if exists(select 1 from jsonb_array_elements(public.pos_list_pickup_orders()) b where b->>'id'=sale::text) then
+      raise exception 'POS bill listed as online pickup';
+    end if;
+    if not exists(select 1 from jsonb_array_elements(public.pos_pending_qr_sales(shift_id)) b where b->>'order_id'=sale::text and b->'discount_amount'=result->'discount_amount' and b->'subtotal_amount'=result->'subtotal_amount') then
+      raise exception 'Missing recovered bill totals';
+    end if;
     if expected<>15 then raise exception 'Unexpected price'; end if;
     perform set_config('request.jwt.claim.sub',owner_id::text,true);
     perform public.save_shop_features(public.read_shop_features(),'{"pos_enabled":false,"qr_enabled":false,"cash_enabled":true}');
@@ -42,7 +48,9 @@ begin
       exception when raise_exception then
         if sqlerrm<>'Order not eligible or already paid' then raise; end if;
       end;
+      set local role authenticated;
       insert into storage.objects(bucket_id,name,owner_id) values('payment-slips',path,cashier::text);
+      reset role;
       if public.pos_attach_slip(sale,shift_id,path) is not true then raise exception 'Attach failed';end if;
     elsif mode='none' and public.pos_can_upload_slip(path) is true then
       raise exception 'Upload allowed in no-slip mode';

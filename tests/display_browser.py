@@ -33,12 +33,14 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         register.evaluate("id => {window.channel=new BroadcastChannel('mala-pos-'+id)}",session)
         display.goto(base+'/?pos-display='+session)
         expect(display.get_by_text('ยินดีต้อนรับ',exact=True)).to_be_visible()
-        bill = dict(items=[dict(name='QA',qty=1,amount=1500)], total=1250, orderNumber='QA-DISPLAY', online=True)
+        bill = dict(items=[dict(name='QA',qty=1,amount=1500)], total=1250, discount=250, orderNumber='QA-DISPLAY', online=True)
         def publish(**extra):
             register.evaluate('value => window.channel.postMessage(value)', dict(bill,**extra))
         publish(status='pending',qr='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>')
         expect(display.get_by_alt_text('QR PromptPay')).to_be_visible()
         expect(display.get_by_text('12.50 บาท',exact=True)).to_be_visible()
+        expect(display.get_by_text('ยอดก่อนส่วนลด 15.00 บาท')).to_be_visible()
+        expect(display.get_by_text('ส่วนลด −2.50 บาท')).to_be_visible()
         flags['display_qr']=False
         display.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(display.get_by_alt_text('QR PromptPay')).to_have_count(0)
