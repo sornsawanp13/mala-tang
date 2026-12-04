@@ -21,9 +21,17 @@ export function printOrderDocument(r, kitchen, {width='80',shop='MALA TANG',foot
  if(r.cashier_name)line('ผู้คิดเงิน: '+r.cashier_name);
  const items=o.order_items||[], sauces=o.order_sauces||[], bowls=o.order_bowls||[];
  const item=x=>line(`${x.ingredient_name} ${x.weight_grams} กรัม${kitchen?'':'  '+money(x.price)}`);
- for(const b of bowls){line(`ชาม ${b.bowl_number} · ${b.cooking_method==='dry'?'แห้ง':b.soup_name||''} · ${b.spice_level||''}`);items.filter(x=>x.bowl_id===b.id).forEach(item);sauces.filter(x=>x.bowl_id===b.id).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));if(b.bowl_note)line('หมายเหตุ: '+b.bowl_note);}
+ function printSauce(cup) {
+   line('น้ำจิ้ม: '+cup.sauce_name+(kitchen?'':' '+money(cup.price)));
+   if (kitchen && cup.sauce_type === 'custom' && Array.isArray(cup.ingredients)) {
+     for (const part of cup.ingredients) {
+       line((part.name || part.ingredient_name || 'ส่วนผสม')+' '+part.spoons+' ช้อน');
+     }
+   }
+ }
+ for(const b of bowls){line(`ชาม ${b.bowl_number} · ${b.cooking_method==='dry'?'แห้ง':b.soup_name||''} · ${b.spice_level||''}`);items.filter(x=>x.bowl_id===b.id).forEach(item);sauces.filter(x=>x.bowl_id===b.id).forEach(printSauce);if(b.bowl_note)line('หมายเหตุ: '+b.bowl_note);}
  items.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(item);
- sauces.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(x=>line('น้ำจิ้ม: '+x.sauce_name+(kitchen?'':' '+money(x.price))));
+ sauces.filter(x=>!bowls.some(b=>b.id===x.bowl_id)).forEach(printSauce);
  (o.order_product_items||[]).forEach(x=>{line(`${x.product_name} × ${x.quantity}${kitchen?'':'  '+money(Number(x.quantity)*Number(x.unit_price))}`);if(x.note)line((String(x.note).startsWith('ของแถม:')?'':'หมายเหตุ: ')+x.note);});
  if(!kitchen){
   d.body.append(d.createElement('hr'));

@@ -48,3 +48,15 @@ test('shop settings apply independent widths and preserve an intentionally blank
   assert.equal(printOptions(settings,true).width,'80');
   assert.equal(printOptions({print_settings:{receipt_width:-20}}).width,'80');
 });
+
+test('kitchen reprint keeps custom sauce quantities with their bowl and legacy cups',()=>{
+  const order={order_bowls:[{id:'b',bowl_number:1,cooking_method:'dry'}], order_sauces:[
+    {bowl_id:'b',sauce_type:'custom',sauce_name:'ผสมเอง',ingredients:[{ingredient_name:'งา',spoons:1}]},
+    {bowl_id:null,sauce_type:'custom',sauce_name:'ถ้วยแยก',ingredients:[{name:'กระเทียม',spoons:2}]}]};
+  const ticket=render(order,true);
+  for(const [name,part] of [['ผสมเอง','งา 1 ช้อน'],['ถ้วยแยก','กระเทียม 2 ช้อน']]){
+    const index=ticket.indexOf('น้ำจิ้ม: '+name);
+    assert.ok(index>=0);
+    assert.equal(ticket[index+1],part);
+  }
+});
