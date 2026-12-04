@@ -134,6 +134,35 @@ def check_role(browser, origin, role):
                 else:
                     expect(goods).to_have_count(0)
             print('PASS live piece-sale switch in POS',flush=True)
+            controls = [
+                ('hold_bills',button('พักบิล')),
+                ('qr_enabled',button('สร้าง QR PromptPay')),
+                ('cash_enabled',button('บันทึกขายเงินสดจริง')),
+                ('customer_display',button('เปิดจอแสดงผลลูกค้า')),
+                ('food_notes',page.get_by_label('หมายเหตุถ้วย')),
+                ('coupons_enabled',page.get_by_placeholder('กรอกรหัสคูปอง',exact=True)),
+                ('choose_soup',page.locator('select').filter(has=page.get_by_role('option',name='เลือกน้ำซุป / แห้ง'))),
+            ]
+            for key,control in controls:
+                expect(control).to_be_visible()
+                flags[key]=False
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                expect(control).to_be_hidden()
+                flags[key]=True
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                expect(control).to_be_visible()
+                print(f'PASS POS input switch {key}',flush=True)
+            bowl_select=page.get_by_role('combobox',name='ถ้วยที่',exact=True)
+            bowl_select.select_option('2')
+            flags['multiple_bowls']=False
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            expect(bowl_select.locator('option')).to_have_count(1)
+            expect(bowl_select).to_have_value('1')
+            flags['multiple_bowls']=True
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+            expect(bowl_select.locator('option')).to_have_count(10)
+            expect(bowl_select).to_have_value('1')
+            print('PASS one bowl remains selected after toggling multiple bowls',flush=True)
             button('QA Water 15.00 บาท').click()
             page.get_by_role('spinbutton',name='เงินสดที่รับ').fill('20')
             page.on('dialog',lambda dialog:dialog.accept())
