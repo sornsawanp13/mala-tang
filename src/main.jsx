@@ -3,7 +3,7 @@ import {printOptions, printOrderDocument} from './orderPrint';
 import {ContactFields,ContactSettings,useContactRules,contactValue,contactError} from './CheckoutContact';
 import { notifyChat } from './chatNotification';
 import ChatImage from './ChatImage';
-import StaffPanel from './StaffPanel';
+import StaffPanel, {FirstStaffPassword} from './StaffPanel';
 import InventoryPanel, { Categories } from './InventoryPanel';
 import FinancePanel from './FinancePanel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -359,6 +359,7 @@ function App() {
   const [spice, setSpice] = useState('เผ็ดกลาง');
   const [session, setSession] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [passwordChangeUser,setPasswordChangeUser]=useState(null);
   const [checkingAdmin, setCheckingAdmin] = useState(false);
   const [adminTab, setAdminTab] = useState('orders');
   const [orders, setOrders] = useState([]);
@@ -497,6 +498,7 @@ function App() {
     let recheck = false;
     let previousAccess = '';
     const userId = session?.user?.id;
+    setPasswordChangeUser(null);
     setIsAdmin(false);
     setAdminAccount(null);
     setOrders([]);
@@ -518,6 +520,15 @@ function App() {
           .eq('user_id', userId).maybeSingle();
         if (cancelled) return;
         if (error) throw error;
+        let staff=data;
+        if(!staff){
+          const own=await db.rpc('get_my_staff_account');
+          if(cancelled)return;
+          if(own.error)throw own.error;
+          staff=own.data;
+        }
+        const needsPassword=staff?.is_active===true && staff.role==='staff' && !staff.deleted_at && staff.must_change_password===true;
+        setPasswordChangeUser(needsPassword?userId:null);
         const available = data?.is_active === true && !data.deleted_at && !data.must_change_password;
         const access = available ? JSON.stringify([data.role, data.permissions]) : '';
         if (access !== previousAccess || !available) {
@@ -530,7 +541,7 @@ function App() {
         setIsAdmin(available);
         setAdminAccount(available ? data : null);
         setCheckingAdmin(false);
-        if (!available) {
+        if (!available && !needsPassword) {
           setNotice('บัญชีนี้ไม่มีสิทธิ์ใช้งานหลังร้าน กรุณาติดต่อเจ้าของร้าน');
           await db.auth.signOut({scope:'local'});
         }
@@ -1719,6 +1730,8 @@ function App() {
               <section className="panel">
                 กำลังตรวจสอบสิทธิ์ผู้ดูแล...
               </section>
+            ) : passwordChangeUser===session.user.id ? (
+              <FirstStaffPassword db={db} onLogout={logout}/>
             ) : !isAdmin ? (
               <section className="panel">
                 <h2>ไม่มีสิทธิ์จัดการร้าน</h2>

@@ -1,5 +1,36 @@
 import React, {useEffect, useState} from 'react';
 
+async function submitStaffAction(db,body){
+  const {data,error}=await db.functions.invoke('staff-accounts',{body});
+  if(error){
+    const detail=await error.context?.json?.().catch(()=>null);
+    throw new Error(detail?.message||'ติดต่อระบบบัญชีพนักงานไม่ได้');
+  }
+  if(!data?.success)throw new Error(data?.message||'บันทึกไม่สำเร็จ');
+  return data.message;
+}
+
+export function FirstStaffPassword({db,onLogout}){
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  async function change(event){
+    event.preventDefault();
+    if(busy)return;
+    const form=event.currentTarget,fields=new FormData(form);
+    if(fields.get('password')!==fields.get('confirm'))return setMessage('รหัสผ่านทั้งสองช่องต้องตรงกัน');
+    setBusy(true);
+    try{
+      setMessage(await submitStaffAction(db,{action:'change',password:fields.get('password')}));
+      form.reset();
+      window.dispatchEvent(new Event('focus'));
+    }catch(error){setMessage(error.message);}finally{setBusy(false);}
+  }
+  return <form className="panel login" onSubmit={change}><h2>ตั้งรหัสผ่านของพนักงาน</h2>
+    <label>รหัสผ่านใหม่<input name="password" type="password" autoComplete="new-password" required minLength={10}/></label>
+    <label>ยืนยันรหัสผ่านใหม่<input name="confirm" type="password" autoComplete="new-password" required minLength={10}/></label>
+    <button disabled={busy}>บันทึกรหัสผ่านใหม่</button><button type="button" onClick={onLogout}>ออกจากระบบ</button>
+    <p role="status">{message}</p></form>;
+}
+
 export default function StaffPanel({db}) {
   const [accounts, setAccounts] = useState([]);
   const [choices, setChoices] = useState([]);
@@ -39,8 +70,28 @@ export default function StaffPanel({db}) {
       setNotice('บันทึกแล้ว');
     } catch(error) { setNotice(error.message); } finally { setBusy(false); }
   }
+  async function create(event){
+    event.preventDefault();
+    if(busy)return;
+    const form=event.currentTarget,fields=new FormData(form);
+    setBusy(true);
+    try{
+      const message=await submitStaffAction(db,{action:'create',username:fields.get('username'),display_name:fields.get('display'),
+        password:fields.get('temporary'),permissions:Object.fromEntries(fields.getAll('permission').map(key=>[key,true]))});
+      form.reset();
+      await reload();
+      setNotice(message);
+    }catch(error){setNotice(error.message);}finally{setBusy(false);}
+  }
   return <section className="panel"><h2>พนักงานและสิทธิ์</h2>
     <p role="status">{notice}</p>
+    <details><summary>เพิ่มบัญชีพนักงาน</summary><form onSubmit={create}>
+      <label>ชื่อผู้ใช้ใหม่<input name="username" required minLength={3} maxLength={30} pattern={"[a-zA-Z0-9_.\\-]{3,30}"}/></label>
+      <p>อีเมลเข้าสู่ระบบคือชื่อผู้ใช้ตอนสร้างตามด้วย @staff.invalid</p>
+      <label>ชื่อที่แสดงบนใบเสร็จ<input name="display" required maxLength={100}/></label>
+      <label>รหัสผ่านชั่วคราว<input name="temporary" type="password" required minLength={10} autoComplete="new-password"/></label>
+      <fieldset><legend>สิทธิ์พนักงาน</legend>{choices.map(c=><label key={c.permission_key}><input name="permission" type="checkbox" value={c.permission_key}/>{c.permission_name}</label>)}</fieldset>
+      <button disabled={busy}>สร้างบัญชีพนักงาน</button></form></details>
     {accounts.map(a=><div className="line" key={a.user_id}><span>{a.display_name || a.username} · {a.role==='owner'?'เจ้าของร้าน':a.is_active?'ใช้งาน':'ระงับ'}</span>
       {a.role==='staff'&&<button disabled={busy} onClick={()=>{setReason('');setEdit({...a,originalUsername:a.username,permissions:{...a.permissions}});}}>แก้ไขสิทธิ์</button>}</div>)}
     {edit&&<form className="panel" onSubmit={save}><label>ชื่อพนักงาน<input required maxLength={100} value={edit.display_name||''} onChange={e=>setEdit({...edit,display_name:e.target.value})}/></label>
