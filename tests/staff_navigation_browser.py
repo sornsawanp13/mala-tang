@@ -59,11 +59,13 @@ def check_role(browser, origin, role):
             answer = [staff]
         elif table == 'read_shop_features':
             answer = flags
+        elif table == 'read_customer_catalog_326':
+            answer = {'products':[{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'sold_out':False}]}
         elif table == 'products':
             answer = [{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'is_available':True}]
         elif table == 'pos_shifts':
             answer = [{'id':shift_id,'opened_at':'2026-12-04T00:00:00Z','opening_cash':0}]
-        elif table == 'pos_receipts':
+        elif table in ('pos_receipts','pos_print_receipts'):
             answer = receipts.copy()
         elif table == 'pos_checkout_contact':
             assert not receipts, 'duplicate checkout'
