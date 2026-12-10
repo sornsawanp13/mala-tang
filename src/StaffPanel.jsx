@@ -44,12 +44,16 @@ export default function StaffPanel({db}) {
     const [staff, catalog, logs] = await Promise.all([
       db.rpc('list_staff_accounts'),
       db.from('staff_permission_catalog').select('permission_key,permission_name,permission_group').order('permission_group'),
-      db.from('staff_activity_logs').select('id,action,created_at,actor_username,reason').order('created_at',{ascending:false}).limit(50)
+      db.from('staff_activity_logs').select('id,action,created_at,actor_user_id,actor_username,reason').order('created_at',{ascending:false}).limit(50)
     ]);
     for (const result of [staff,catalog,logs]) if (result.error) throw result.error;
     setAccounts(staff.data || []);
     setChoices(catalog.data || []);
-    setEvents(logs.data || []);
+    const names = new Map((staff.data || []).map(account => [account.user_id, account.display_name || account.username]));
+    setEvents((logs.data || []).map(event => ({
+      ...event,
+      actorLabel: event.actor_username || names.get(event.actor_user_id) || event.actor_user_id || 'ระบบ'
+    })));
   }
   useEffect(()=>{reload().catch(error=>setNotice(error.message));},[db]);
 
@@ -101,6 +105,6 @@ export default function StaffPanel({db}) {
       <button disabled={busy}>บันทึกสิทธิ์</button><button type="button" disabled={busy} onClick={()=>setEdit(null)}>ปิด</button>
       <label>เหตุผลที่นำพนักงานออก<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
       <button type="button" disabled={busy||!reason.trim()} onClick={e=>save(e,true)}>นำพนักงานออก</button></form>}
-    <h3>ประวัติล่าสุด</h3>{events.map(e=><p key={e.id}>{new Date(e.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})} · {e.actor_username||'ระบบ'} · {e.action} {e.reason}</p>)}
+    <h3>ประวัติล่าสุด</h3>{events.map(e=><p key={e.id}>{new Date(e.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})} · {e.actorLabel} · {e.action} {e.reason}</p>)}
   </section>;
 }
