@@ -16,7 +16,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=environ.get('CHROMIUM_PATH') or which('chromium'))
         ctx = browser.new_context(service_workers='block')
-        flags = dict(customer_display=True, display_qr=True)
+        flags = dict(pos_enabled=True, customer_display=True, qr_enabled=True, display_qr=True)
         def backend(route):
             url = route.request.url
             if '/rpc/read_shop_features' in url:
@@ -41,6 +41,17 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
         expect(display.get_by_text('12.50 บาท',exact=True)).to_be_visible()
         expect(display.get_by_text('ยอดก่อนส่วนลด 15.00 บาท')).to_be_visible()
         expect(display.get_by_text('ส่วนลด −2.50 บาท')).to_be_visible()
+        flags['pos_enabled']=False
+        display.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(display.get_by_text('จอแสดงผลลูกค้าปิดอยู่')).to_be_visible()
+        flags.update(pos_enabled=True, qr_enabled=False)
+        display.evaluate("window.dispatchEvent(new Event('focus'))")
+        expect(display.get_by_text('จอแสดงผลลูกค้าปิดอยู่')).to_have_count(0)
+        expect(display.get_by_alt_text('QR PromptPay')).to_have_count(0)
+        flags['qr_enabled']=True
+        display.evaluate("window.dispatchEvent(new Event('focus'))")
+        publish(status='pending',qr='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>')
+        expect(display.get_by_alt_text('QR PromptPay')).to_be_visible()
         flags['display_qr']=False
         display.evaluate("window.dispatchEvent(new Event('focus'))")
         expect(display.get_by_alt_text('QR PromptPay')).to_have_count(0)
