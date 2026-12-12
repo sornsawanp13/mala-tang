@@ -280,10 +280,10 @@
 | require_order_acceptance | ลูกค้าติดตาม ครัวรับงาน | ทางเข้าลูกค้า • accept_customer_order • prepare_accepted_payment | SQL เงินสดและ QR • UI จำลอง รอ E2E ผ่าน Edge แบบอัตโนมัติ |
 | pos_enabled hold_bills | แคชเชียร์ POS | ทางเข้า POS • พักในเครื่อง | Preview ทดสอบบิล QR ค้าง UI จำลองพักและเรียกกลับ ตรวจปิดกะเดิมแยกจากขายใหม่ |
 | weighted_sales product_sales mixed_sales product_only multiple_bowls choose_soup choose_spice food_notes | ลูกค้าและ POS | ทั้งสองทางเข้า • guard_order_feature_options | SQL ออนไลน์ 8 คู่ SQL POS เปิด ปิด เปิดกลับ 8 ชุด รวมตรวจหมายเหตุใน order_bowls |
-| show_images is_enabled | ลูกค้าและ POS | read_customer_catalog_326 • sauce_settings • calculate_bowl_sauce_total | UI ลูกค้าจำลอง รูปเป็นการแสดงผล ยังต้องตรวจการปิดน้ำจิ้มในตะกร้าค้าง |
+| show_images is_enabled | ลูกค้าและ POS | read_customer_catalog_326 • sauce_settings • calculate_bowl_sauce_total | UI ลูกค้าจำลอง รูปเป็นการแสดงผล ตรวจราคาน้ำจิ้มค้างด้วย qa-stale-cart-switches |
 | cash_enabled qr_enabled cod_enabled | ลูกค้า POS และคนส่ง | read_payment_channels • ทั้งสองทางเข้า • prepare_cod_payment • driver_confirm_cash_payment | SQL ปิดแต่ละช่องทาง UI จำลองและบิลเดิม 227–229 |
 | slip_mode | ลูกค้าและแคชเชียร์ | read_order_slip_mode • Edge upload-payment-slip • pos_attach_slip • Storage payment-slips | สามโหมด บิล 206–208 และ 227–229 |
-| promotions_enabled coupons_enabled promotion_stacking_enabled | ลูกค้าและ POS | quote_promotion_cart_329 • ทั้งสองทางเข้า | POS SQL เปิด ปิด เปิดกลับ 3 ชุด ตรวจส่วนลด คืนสิทธิ์ และโควตาพร้อมกัน 238–239 ยังต้องเทียบการปิดขณะมี quote เดิม |
+| promotions_enabled coupons_enabled promotion_stacking_enabled | ลูกค้าและ POS | quote_promotion_cart_329 • ทั้งสองทางเข้า | POS SQL เปิด ปิด เปิดกลับ 3 ชุด ตรวจส่วนลด คืนสิทธิ์ และโควตาพร้อมกัน 238–239 ตรวจ quote เดิมออนไลน์ใน qa-stale-cart-switches |
 | promo_percent promo_fixed promo_minimum_amount promo_minimum_weight promo_buy_x_get_y promo_bundle promo_product promo_category promo_schedule promo_delivery | ลูกค้าและ POS | quote_promotion_cart_329 • ทั้งสองทางเข้า | qa-feature-promotion-types 20/20 ค่าส่งใช้กับจัดส่งเท่านั้น รายการราคา 29/25 และบิล 115–132 |
 | chat_enabled chat_images chat_alerts | ลูกค้าถือ token และพนักงานจัดการออเดอร์ | list_customer_chat_messages • list_staff_chat_messages • send_customer_chat_message • send_staff_chat_message • send_staff_chat_image • Edge send-chat-image / get-chat-image-url | SQL และ UI จำลอง Edge ส่งภาพลูกค้า 403/200 รอทดสอบครบสิทธิ์ผู้ส่ง/อ่าน |
 | reviews_enabled review_reply driver_reviews | ผู้ซื้อหลังปิดบิลและเจ้าของ | list_public_order_reviews • submit_verified_order_review • submit_order_review • submit_delivery_review • manage_order_review | SQL และ UI จำลอง ปิดรีวิวคนส่งยังให้คะแนนอาหารได้ |
@@ -302,3 +302,7 @@
 - [qa-finance-switch-batch.sql](supabase/test-bootstrap/qa-finance-switch-batch.sql) ผ่านเปิด ปิด เปิดกลับ MT-000247 ยอด 35 ยังอยู่ทุกครั้ง กำไร 32 เมื่อเปิด ปิดแล้วไม่มีฟิลด์กำไร ตรวจรายงาน POS ตารางต้นทุน เป้าหมาย และทางอ่านเดิม ตรวจซ้ำ qa-hidden-finance-continuity ผ่าน หลังแก้ UI โหลดข้อมูลตามสถานะต้นทุนใหม่ Build และ Chromium ชุด alerts ผ่าน
 - ตรวจหลังจบ ค่าทั้ง 70 ตรงก่อนทดสอบ บัญชี qa-owner-1211 ทั้งสองระงับ กะเปิด 0 ไม่เหลือโปรโมชั่น QA-SW-A/B หรือหน่วย QA switch unit
 - ยังไม่ปิด 329–333 หลักฐานการบังคับใช้ SQL และ UI จำลองยังไม่ยืนยัน HTTP ทุกเส้นทางของทุกบทบาท รวมทั้ง Edge เปิดรับอัตโนมัติ การกลับมาใช้ตะกร้าค้าง และ Storage ภายใต้บัญชีพนักงานจริง Security Advisor ต้องทบทวนสิทธิ์รายฟังก์ชันและข้อสังเกตเดิม ตารางทดสอบ 334 ด้านบนยังรอทดสอบ
+
+### ตะกร้าค้าง
+- ตรวจ Preview d2484aff3c984b95dfc74e8883c228458f019f28 ตรง GitHub หลังแก้การเงิน [qa-stale-cart-switches.sql](supabase/test-bootstrap/qa-stale-cart-switches.sql) ตรวจ quote เดิม 15 ลด 2 เหลือ 13 บาท ปิดคูปองและปิดโปรโมชั่นแยกกัน ส่งคำสั่งเดิมถูกปฏิเสธ สต็อกเท่าเดิม เปิดกลับคำสั่งเดิมสำเร็จ 13 บาท ตัด 1 หน่วย ปิดน้ำจิ้มแล้ว calculate_bowl_sauce_total ปฏิเสธรายการเดิมแต่ยอมรับรายการว่าง เปิดกลับได้ราคาเดิม rollback ทั้งชุด
+- ขอบเขตค้าง ตะกร้าในเบราว์เซอร์ที่ค้างข้ามการสลับสวิตช์จริง การเรียก Edge ทุกบทบาทและการตรวจ Security Advisor ตามรายการด้านบน
