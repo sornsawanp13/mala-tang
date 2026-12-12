@@ -50,7 +50,9 @@ def check_role(browser, origin, role, batch=False):
     tracked = dict(order_id=actor, order_number='MT-QA', order_status='completed',
                    payment_status='paid', fulfillment_type='delivery', total_amount=35)
     shop = dict(id=1,price_per_100g=25,delivery_fee=0,chat_after_close_hours=48,shop_name='QA Shop',
-                opening_hours={},store_theme={},print_settings={})
+                opening_hours={},store_theme={},print_settings={},logo_url=None,promotion_stacking_enabled=False)
+    payment = dict(id=1,bank_name='QA',promptpay_target='',slip_mode='none',cash_enabled=True,
+                   qr_enabled=True,sound_enabled=True)
     receipts = []
     shift_id = str(uuid4())
     product_id = str(uuid4())
@@ -70,11 +72,19 @@ def check_role(browser, origin, role, batch=False):
             answer = [staff]
         elif table == 'read_shop_features':
             answer = flags
-        elif table == 'save_shop_features' and batch=='settings':
+        elif table == 'save_shop_features' and batch in ('settings','owner-save'):
             args=request.post_data_json
             assert args['p_old']==flags
             flags.update(args['p_new'])
-            answer=True
+            answer=flags
+        elif table == 'payment_configuration' and batch=='owner-save':
+            if request.method=='PATCH':
+                assert request.post_data_json=={'promptpay_target':'0000000000'}
+                assert 'promptpay_target=eq.' in url.query
+                payment.update(request.post_data_json)
+            answer=payment
+        elif table == 'customer_signage' and batch=='owner-save':
+            answer={'settings':{}}
         elif table == 'promotions' and batch=='settings':
             if request.method=='PATCH':
                 promo.update(request.post_data_json)
@@ -113,8 +123,11 @@ def check_role(browser, origin, role, batch=False):
             answer = dict(daily=[],orders=[],items=[],expenses=[],income=[])
         elif table == 'shop_finance_report_327':
             answer = None
-        elif table == 'shop_settings' and batch in ('store','settings'):
+        elif table == 'shop_settings' and batch in ('store','settings','owner-save'):
             if request.method=='PATCH':
+                if batch=='owner-save':
+                    assert request.post_data_json=={'price_per_100g':29}
+                    assert 'price_per_100g=eq.25' in url.query
                 shop.update(request.post_data_json)
             answer=shop
         elif table == 'shop_settings':
@@ -285,6 +298,27 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='owner-save':
+            button('ตั้งค่าร้าน').click()
+            page.get_by_label('ราคาปกติหม่าล่าต่อขีด').fill('29')
+            shop['shop_name']='QA other owner'
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(page.get_by_text('บันทึกการตั้งค่าร้านแล้ว')).to_be_visible()
+            assert shop['shop_name']=='QA other owner' and shop['price_per_100g']==29
+            button('ตั้งค่าการชำระเงิน').click()
+            page.get_by_label('หมายเลขพร้อมเพย์').fill('0000000000')
+            payment['slip_mode']='required'
+            button('บันทึกการตั้งค่าชำระเงิน').click()
+            expect(page.get_by_text('บันทึกการตั้งค่าชำระเงินแล้ว')).to_be_visible()
+            assert payment['slip_mode']=='required' and payment['promptpay_target']=='0000000000'
+            button('ตั้งค่าการขาย').click()
+            for enabled in (False,True):
+                page.get_by_label('ขายสินค้าทั่วไป',exact=True).set_checked(enabled)
+                button('บันทึกการตั้งค่า').click()
+                expect(page.get_by_text('บันทึกการตั้งค่าการขายแล้ว')).to_be_visible()
+                assert flags['product_sales']==enabled
+            print('PASS concurrent owner edits and sales settings RPC')
+            return
         if batch=='settings':
             button('ตั้งค่าร้าน').click()
             page.get_by_label('ราคาปกติหม่าล่าต่อขีด').fill('29')
@@ -544,7 +578,7 @@ if __name__=='__main__':
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
             roles = {'signage': ('owner',), 'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
-            roles['settings']=('owner',)
+            roles['settings']=roles['owner-save']=('owner',)
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()
