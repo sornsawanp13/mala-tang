@@ -157,7 +157,8 @@ function App() {
     }
     refreshSales();const timer=setInterval(refreshSales,15000);
     window.addEventListener('focus',refreshSales);
-    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refreshSales);};
+    window.addEventListener('shop-settings-saved',refreshSales);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refreshSales);window.removeEventListener('shop-settings-saved',refreshSales);};
   },[]);
   const [paymentChannels,setPaymentChannels]=useState(null);
   useEffect(()=>{
@@ -931,7 +932,7 @@ function App() {
     setCart([]);
   }
 
-  const channelAllowed=features?.online_enabled && !(fulfillment==='delivery'&&paymentMethod==='cash') && (fulfillment==='delivery'?features.delivery_enabled:features[pickupService]) && (paymentMethod!=='cod'||features.cod_enabled) && paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
+  const channelAllowed=features?.online_enabled && salesConfig?.within_hours!==false && !(fulfillment==='delivery'&&paymentMethod==='cash') && (fulfillment==='delivery'?features.delivery_enabled:features[pickupService]) && (paymentMethod!=='cod'||features.cod_enabled) && paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
   async function submitOrder() {
     if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
@@ -1273,10 +1274,14 @@ function App() {
 
   return (
     <>
-      <header>
+      <header style={/^#[0-9a-f]{6}$/i.test(salesConfig?.theme_color||'') ?
+        {background:'linear-gradient(120deg, #24070b, '+salesConfig.theme_color+', #24070b)'} : undefined}>
         {isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
         <nav>
-          <b>麻辣烫 · MALA TANG</b>
+          <b style={{overflowWrap:'anywhere'}}>
+            {safeMedia(salesConfig?.logo_url)&&<img src={salesConfig.logo_url} width="36" height="36" alt="" style={{objectFit:'contain',verticalAlign:'middle'}}/>}
+            {salesConfig?.shop_name || 'MALA TANG'}
+          </b>
 
           <button type="button" onClick={installApp}>ติดตั้งแอป</button>
           <button onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
@@ -1292,7 +1297,8 @@ function App() {
         </nav>
         {installHelp&&<section role="dialog" aria-modal="true" aria-labelledby="install-app-title" className="install-help"><h2 id="install-app-title">ติดตั้งเว็บเป็นแอป</h2><p>Android หรือคอมพิวเตอร์: เปิดเมนูเบราว์เซอร์ แล้วเลือก “ติดตั้งแอป” หรือ “เพิ่มไปยังหน้าจอหลัก”</p><p>iPhone/iPad: แตะปุ่มแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”</p><button type="button" onClick={()=>setInstallHelp(false)}>เข้าใจแล้ว</button></section>}
 
-        <h1>หม่าล่าทั่ง</h1>
+        <h1>{salesConfig?.theme_title || 'หม่าล่าทั่ง'}</h1>
+        {salesConfig?.open&&salesConfig?.close&&<p>เวลาเปิดร้าน {salesConfig.open}–{salesConfig.close} น.</p>}
         <p>เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ</p>
         <span className="price">
           เลือกกรัมแล้วเพิ่มใส่ตะกร้า
@@ -1343,6 +1349,8 @@ function App() {
           <>
             {pending && !payment && <section className="panel"><p>มีคำขอเดิมที่ยังไม่ได้รับการยืนยัน กรุณาส่งซ้ำก่อนสั่งใหม่</p><button disabled={submitting} onClick={submitOrder}>ส่งคำขอเดิมอีกครั้ง</button></section>}
             {!payment && !salesConfig?.weighted_sales && !productsEnabled && <section className="panel" role="status">{catalogError ? 'โหลดเมนูไม่สำเร็จ กำลังลองใหม่' : salesConfig ? 'ร้านปิดรับออเดอร์ชั่วคราว' : 'กำลังโหลดเมนู'}</section>}
+            {features?.online_enabled && salesConfig?.within_hours===false &&
+              <p role="status">อยู่นอกเวลารับออเดอร์ออนไลน์ ยังติดตามออเดอร์เดิมได้</p>}
             {features?.online_enabled===false&&<p role="status">ร้านปิดรับออเดอร์ออนไลน์ชั่วคราว</p>}
             <fieldset disabled={!features?.online_enabled || !!pending || submitting || !!payment} style={{border:0,padding:0,minWidth:0}}>
             {(salesConfig?.weighted_sales || productsEnabled) && <nav aria-label="หมวดหมู่สินค้า" className="choices category-nav">
@@ -2713,15 +2721,23 @@ function StoreSettingsPanel({db}){
  const change=(key,value)=>setSettings(old=>({...old,[key]:value}));
  async function save(event){event.preventDefault();if(busy||!settings)return;setBusy(true);setMessage('');try{
    const theme=typeof settings.store_theme==='string'?JSON.parse(settings.store_theme):settings.store_theme;
-   const hours=typeof settings.opening_hours==='string'?JSON.parse(settings.opening_hours):settings.opening_hours;
+   const hours={...settings.opening_hours};
    const print=typeof settings.print_settings==='string'?JSON.parse(settings.print_settings):settings.print_settings;
    if(!theme||typeof theme!=='object'||Array.isArray(theme)||!hours||typeof hours!=='object'||Array.isArray(hours)||!print||typeof print!=='object'||Array.isArray(print))throw new Error('ธีม เวลาเปิด–ปิด และการพิมพ์ต้องเป็น JSON object');
+   if(holidayText!==null)hours.holidays=[...new Set(holidayText.split(/[,\s]+/).filter(Boolean))];
+   if(Boolean(hours.open)!==Boolean(hours.close)||(hours.open&&hours.open===hours.close))
+     throw new Error('ระบุเวลาเปิดและปิดให้ครบและต่างกัน หรือเว้นว่างทั้งคู่');
+   if(hours.holidays?.some(day=>!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day))||new Date(day).toISOString().slice(0,10)!==day))
+     throw new Error('ตรวจสอบวันหยุด ใช้รูปแบบ ปี-เดือน-วัน เช่น 2026-12-31');
+   if(settings.logo_url&&!safeMedia(settings.logo_url))throw new Error('ใช้ลิงก์โลโก้แบบ HTTPS');
    const values={shop_name:settings.shop_name,logo_url:settings.logo_url||null,price_per_100g:Number(settings.price_per_100g),delivery_fee:Number(settings.delivery_fee),require_delivery_proof:settings.require_delivery_proof,chat_after_close_hours:Number(settings.chat_after_close_hours??48),chat_enabled:settings.chat_enabled,reviews_enabled:settings.reviews_enabled,promotions_enabled:settings.promotions_enabled,promotion_stacking_enabled:settings.promotion_stacking_enabled===true,opening_hours:hours,store_theme:theme,print_settings:print};
    if(!Number.isInteger(values.chat_after_close_hours)||values.chat_after_close_hours<0)throw new Error('กรุณาระบุจำนวนชั่วโมงแชทเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป');
    if(!values.shop_name?.trim()||!Number.isFinite(values.price_per_100g)||values.price_per_100g<=0||!Number.isFinite(values.delivery_fee)||values.delivery_fee<0)throw new Error('ตรวจสอบชื่อร้าน ราคา และค่าจัดส่ง');
    const {data,error}=await db.from('shop_settings').update(values).eq('id',1).select('id').maybeSingle();if(error||!data)throw error||new Error('ไม่มีสิทธิ์แก้ไขการตั้งค่า');window.dispatchEvent(new Event('shop-settings-saved'));setMessage('บันทึกการตั้งค่าร้านแล้ว');
   }catch(error){setMessage('บันทึกไม่สำเร็จ: '+error.message);}finally{setBusy(false);}}
- const jsonField=(key,label)=> <label>{label}<textarea rows={5} value={typeof settings[key]==='string'?settings[key]:JSON.stringify(settings[key]||{},null,2)} onChange={event=>change(key,event.target.value)} spellCheck="false"/></label>;
+ const hours=settings?.opening_hours||{};
+ const theme=settings?.store_theme||{};
+ const [holidayText,setHolidayText]=useState(null);
  return <section className="panel"><h2>ตั้งค่าร้านและการแสดงผล</h2><p>แก้ไขได้เฉพาะค่าร้านที่มีอยู่ในฐานข้อมูล การบันทึกใช้สิทธิ์เจ้าของร้าน</p>{settings&&<form onSubmit={save} className="store-settings-form">
    <label>ชื่อร้าน<input maxLength={120} value={settings.shop_name||''} onChange={e=>change('shop_name',e.target.value)}/></label>
    <label>URL โลโก้ (HTTPS)<input type="url" value={settings.logo_url||''} onChange={e=>change('logo_url',e.target.value)}/></label>
@@ -2729,8 +2745,19 @@ function StoreSettingsPanel({db}){
    <label>ค่าจัดส่งมาตรฐาน<input type="number" min="0" step="0.01" value={settings.delivery_fee} onChange={e=>change('delivery_fee',e.target.value)}/></label>
    {['require_delivery_proof','chat_enabled','reviews_enabled','promotions_enabled','promotion_stacking_enabled'].map((key,i)=><label className="store-setting-toggle" key={key}><input type="checkbox" checked={settings[key]===true} onChange={e=>change(key,e.target.checked)}/>{['บังคับพนักงานแนบหลักฐานส่งของ','เปิดแชทออเดอร์','เปิดรีวิว','เปิดโปรโมชั่น','อนุญาตใช้โปรโมชั่นซ้อนกัน (ต้องตั้งอนุญาตในโปรโมชั่นแต่ละรายการด้วย)'][i]}</label>)}
    <label>เปิดแชทหลังจบออเดอร์ (ชั่วโมง)<input required type="number" min="0" step="1" value={settings.chat_after_close_hours??48} onChange={e=>change('chat_after_close_hours',e.target.value)}/></label>
-   {jsonField('opening_hours','เวลาเปิด–ปิดและวันหยุด (JSON)')}
-   {jsonField('store_theme','ธีมและสีร้าน (JSON)')}
+   <fieldset>
+     <legend>เวลารับออเดอร์ออนไลน์ (เวลาไทย)</legend>
+     <label>เปิด<input type="time" value={hours.open||''} onChange={e=>change('opening_hours',{...hours,open:e.target.value})}/></label>
+     <label>ปิด<input type="time" value={hours.close||''} onChange={e=>change('opening_hours',{...hours,close:e.target.value})}/></label>
+     <small>เว้นว่างทั้งสองช่องเพื่อรับออเดอร์ได้ตลอดวัน</small>
+     <label>วันหยุด ค.ศ. คั่นด้วยจุลภาค<input placeholder="2026-12-31, 2027-01-01"
+       value={holidayText??(Array.isArray(hours.holidays)?hours.holidays.join(', '):'')}
+       onChange={e=>setHolidayText(e.target.value)}/></label>
+   </fieldset>
+   <label>หัวข้อหน้าร้านตามเทศกาล<input maxLength={80} value={theme.title||''}
+     onChange={e=>change('store_theme',{...theme,title:e.target.value})}/></label>
+   <label>สีหัวร้าน<input type="color" value={theme.color||'#87111a'}
+     onChange={e=>change('store_theme',{...theme,color:e.target.value})}/></label>
    {['receipt_width','kitchen_width'].map((key,i)=><label key={key}>{i?'กระดาษใบสั่งครัว':'กระดาษใบเสร็จ'}<select value={printOptions(settings,Boolean(i)).width} onChange={e=>change('print_settings',{...settings.print_settings,[key]:e.target.value})}><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label>)}
    <label>ข้อความท้ายใบเสร็จ<input maxLength={250} value={printOptions(settings).footer} onChange={e=>change('print_settings',{...settings.print_settings,footer:e.target.value})}/></label>
    <button className="primary" disabled={busy}>{busy?'กำลังบันทึก…':'บันทึกการตั้งค่าร้าน'}</button>

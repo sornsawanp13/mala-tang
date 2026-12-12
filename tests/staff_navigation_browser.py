@@ -42,6 +42,8 @@ def check_role(browser, origin, role, batch=False):
     token = '.'.join([encode({'alg':'HS256','typ':'JWT'}),encode(dict(user, iat=now,exp=now+3600)), 'fixture'])
     tracked = dict(order_id=actor, order_number='MT-QA', order_status='completed',
                    payment_status='paid', fulfillment_type='delivery', total_amount=35)
+    shop = dict(id=1,price_per_100g=25,delivery_fee=0,chat_after_close_hours=48,shop_name='QA Shop',
+                opening_hours={},store_theme={},print_settings={})
     receipts = []
     shift_id = str(uuid4())
     product_id = str(uuid4())
@@ -64,6 +66,9 @@ def check_role(browser, origin, role, batch=False):
         elif table == 'read_customer_catalog_326':
             answer = dict(flags, products=[dict(id=product_id,name='QA Water',unit_name='ขวด',price=15,
                                                sold_out=False,image_url='/mala-icon.svg')])
+            if batch=='store':
+                answer.update(shop_name=shop['shop_name'],theme_title=shop['store_theme'].get('title'),
+                              theme_color=shop['store_theme'].get('color'),**shop['opening_hours'])
         elif table == 'read_payment_channels':
             answer = {key:flags[key] for key in ('cash_enabled','qr_enabled')}
         elif table == 'products':
@@ -83,13 +88,17 @@ def check_role(browser, origin, role, batch=False):
             receipts.append(receipt)
             answer = dict(order,order_id=receipt['order_id'],success=True,payment_status='paid')
         elif table == 'checkout_contact_rules':
-            answer = [dict(channel='pos',name_mode='optional',phone_mode='optional')]
+            answer = [dict(channel=c,name_mode='optional',phone_mode='optional') for c in ('pos','takeaway','dine_in')]
         elif table == 'quote_promotion_cart_329':
             answer = dict(valid=True,net_amount=request.post_data_json['p_subtotal'])
         elif table == 'shop_finance_report_327' and batch=='alerts':
             answer = dict(daily=[],orders=[],items=[],expenses=[],income=[])
         elif table == 'shop_finance_report_327':
             answer = None
+        elif table == 'shop_settings' and batch=='store':
+            if request.method=='PATCH':
+                shop.update(request.post_data_json)
+            answer=shop
         elif table == 'shop_settings':
             answer = dict(price_per_100g=25, chat_enabled=flags['chat_enabled'], reviews_enabled=flags['reviews_enabled'])
         elif table == 'track_customer_order_326':
@@ -256,6 +265,40 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='store':
+            button('ตั้งค่าร้าน').click()
+            form = page.locator('.store-settings-form')
+            form.get_by_label('ชื่อร้าน',exact=True).fill('QA ซุปซุป หม่าล่า')
+            form.get_by_label('เปิด',exact=True).fill('16:00')
+            form.get_by_label('ปิด',exact=True).fill('22:00')
+            holiday=form.get_by_label('วันหยุด ค.ศ.',exact=False)
+            holiday.fill('2026-02-30')
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(page.get_by_text('ตรวจสอบวันหยุด',exact=False)).to_be_visible()
+            assert shop['opening_hours']=={}
+            holiday.fill('2026-12-31, 2027-01-01')
+            form.get_by_label('หัวข้อหน้าร้านตามเทศกาล').fill('QA ปีใหม่')
+            form.get_by_label('สีหัวร้าน').fill('#690029')
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(page.get_by_text('บันทึกการตั้งค่าร้านแล้ว')).to_be_visible()
+            expect(page.locator('header h1')).to_have_text('QA ปีใหม่')
+            expect(page.locator('header nav b')).to_have_text('QA ซุปซุป หม่าล่า')
+            expect(page.get_by_text('เวลาเปิดร้าน 16:00–22:00 น.')).to_be_visible()
+            assert shop['opening_hours']['holidays']==['2026-12-31','2027-01-01']
+            assert shop['store_theme']['color']=='#690029'
+            button('หน้าร้าน').click()
+            button('เพิ่มจำนวน QA Water').click()
+            submit=button('ยืนยันสั่งอาหาร')
+            expect(submit).to_be_enabled()
+            switch('within_hours',False)
+            expect(submit).to_be_disabled()
+            switch('within_hours',True)
+            expect(submit).to_be_enabled()
+            for width in (390,768,1366):
+                page.set_viewport_size(dict(width=width,height=844))
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+            print('PASS shop settings, holidays, theme, closed and reopened cart, widths')
+            return
         if batch=='alerts':
             button('สต็อกเพิ่มเติม').click()
             page.get_by_label('มุมมองสต็อก').select_option('table')
@@ -430,7 +473,7 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
-            roles = {'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            roles = {'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()
