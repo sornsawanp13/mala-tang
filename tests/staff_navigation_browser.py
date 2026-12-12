@@ -56,6 +56,8 @@ def check_role(browser, origin, role, batch=False):
     receipts = []
     shift_id = str(uuid4())
     product_id = str(uuid4())
+    food_id = str(uuid4())
+    rates = {food_id:29}
     def backend(route):
         request = route.request
         url = urlsplit(request.url)
@@ -94,11 +96,17 @@ def check_role(browser, origin, role, batch=False):
         elif table == 'read_customer_catalog_326':
             answer = dict(flags, products=[dict(id=product_id,name='QA Water',unit_name='ขวด',price=15,
                                                sold_out=False,image_url='/mala-icon.svg')])
+            if batch=='rates':
+                answer['weight_prices']=rates.copy()
             if batch=='store':
                 answer.update(shop_name=shop['shop_name'],theme_title=shop['store_theme'].get('title'),
                               theme_color=shop['store_theme'].get('color'),**shop['opening_hours'])
         elif table == 'read_payment_channels':
             answer = {key:flags[key] for key in ('cash_enabled','qr_enabled')}
+        elif table == 'ingredients' and batch=='rates':
+            answer=[dict(id=food_id,name='QA Veg',category='QA',weight_options=[300],price_per_100g=29,is_available=True)]
+        elif table == 'soups' and batch=='rates':
+            answer=[dict(id=actor,name='QA Soup',is_available=True,spice_enabled=False)]
         elif table == 'products':
             answer = [{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'is_available':True,'stock_quantity':2,'low_stock_quantity':3}]
         elif table == 'pos_shifts':
@@ -160,6 +168,18 @@ def check_role(browser, origin, role, batch=False):
             flags[key] = enabled
             page.evaluate("window.dispatchEvent(new Event('focus'))")
 
+        if batch=='rates':
+            button('แบบน้ำ').click()
+            button('QA Soup').click()
+            button('+ เพิ่มใส่ตะกร้า').click()
+            button('+ เพิ่มถ้วยถัดไป').click()
+            button('+ เพิ่มใส่ตะกร้า').click()
+            for rate in (25,29):
+                rates[food_id]=rate
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                expect(page.locator('.cart').get_by_text(f'ถ้วยที่ 1 · 300 กรัม · {rate*3}.00 บาท')).to_be_visible()
+                expect(page.locator('.cart b').filter(has_text=f'{rate*3}.00 บาท').first).to_be_visible()
+            print('PASS refreshed current and saved bowl prices',flush=True)
         if batch=='acceptance':
             tracked.update(order_status='pending',payment_status='pending',payment_method='promptpay',
                            acceptance_required=True, waiting_for_acceptance=True)
@@ -298,6 +318,17 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='rates':
+            button('POS รับชำระเงิน').click()
+            page.locator('select').filter(has_text='เลือกวัตถุดิบ').select_option(food_id)
+            page.locator('select').filter(has_text='เลือกกรัม').select_option('300')
+            button('เพิ่มวัตถุดิบ').click()
+            for rate in (29,25,29):
+                rates[food_id]=rate
+                page.evaluate("window.dispatchEvent(new Event('focus'))")
+                expect(page.get_by_text(f'รวมสุทธิ {rate*3}.00 บาท',exact=True)).to_be_visible()
+            print('PASS refreshed POS price and net total')
+            return
         if batch=='owner-save':
             button('ตั้งค่าร้าน').click()
             page.get_by_label('ราคาปกติหม่าล่าต่อขีด').fill('29')
@@ -578,7 +609,7 @@ if __name__=='__main__':
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
             roles = {'signage': ('owner',), 'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
-            roles['settings']=roles['owner-save']=('owner',)
+            roles['settings']=roles['owner-save']=roles['rates']=('owner',)
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()

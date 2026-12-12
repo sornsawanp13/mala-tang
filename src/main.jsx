@@ -152,9 +152,11 @@ function App() {
   useEffect(()=>{
     if(!db)return;
     let active=true;
+    let latest=0;
     async function refreshSales(){
+      const request=++latest;
       const {data,error}=await db.rpc('read_customer_catalog_326');
-      if(active){setSalesConfig(error?null:data);setCatalogError(Boolean(error));}
+      if(active&&request===latest){setSalesConfig(error?null:data);setCatalogError(Boolean(error));}
     }
     refreshSales();const timer=setInterval(refreshSales,15000);
     window.addEventListener('focus',refreshSales);
@@ -383,7 +385,12 @@ function App() {
   const [sauceEditId, setSauceEditId] = useState(null);
   const [sauceForm, setSauceForm] = useState({ ...newSauceRecipe });
   const [selectedWeights, setSelectedWeights] = useState({});
-  const [cart, setCart] = useState([]);
+  const [draftLines, setCart] = useState([]);
+  const rates=salesConfig?.weight_prices;
+  const cart=useMemo(()=>draftLines.map(line=>{
+    const rate=rates?.[line.ingredientId];
+    return rate==null ? line : {...line,price:Math.round(line.grams*Number(rate))/100};
+  }),[draftLines,rates]);
   const [bowls, setBowls] = useState([]);
   const [method, setMethod] = useState('soup');
   const [pending, setPending] = useState(() => {
@@ -434,7 +441,7 @@ function App() {
     if (!db) return;
 
     const [ingredientResult, soupResult, dryResult] = await Promise.all([
-      db.from('ingredients').select('*').order('name'),
+      db.from('ingredients').select('id,name,category,category_id,uses_shop_price,price_per_100g,weight_options,is_available,image_url').order('name'),
       db.from('soups').select('*').order('sort_order').order('name'),
       db.from('shop_settings').select('dry_spice_enabled,dry_spice_levels').eq('id',1).maybeSingle()
     ]);
@@ -709,7 +716,15 @@ function App() {
   const sauceTotal = sauceCups.reduce((sum, cup, index) => sum + priceSauceCup(cup, index), 0);
   const savedWeight = bowls.reduce((n,b) => n+b.weight,0);
   let cupOffset=0;
-  const bowlPrices=bowls.map(b=>{const offset=cupOffset;cupOffset+=b.payload.sauces.length;return b.foodPrice+b.payload.sauces.reduce((n,c,i)=>n+priceSauceCup(c,i,offset),0);});
+  const bowlPrices=bowls.map(b=>{
+    const offset=cupOffset;
+    cupOffset+=b.payload.sauces.length;
+    const parts=b.payload.items;
+    const foodPrice=parts.every(item=>rates?.[item.ingredient_id]!=null)
+      ? parts.reduce((sum,item)=>sum+Math.round(item.weight_grams*Number(rates[item.ingredient_id])),0)/100
+      : b.foodPrice;
+    return foodPrice+b.payload.sauces.reduce((n,c,i)=>n+priceSauceCup(c,i,offset),0);
+  });
   const savedPrice = bowlPrices.reduce((n,p)=>n+p,0);
   function validCup(c) {
     if (!sauceEnabled) return false;
@@ -751,7 +766,10 @@ function App() {
     return()=>{alive=false;clearTimeout(timer);};
   },[promotionCode,promotionBaseSubtotal,savedWeight,totalWeight,quoteDeliveryFee,rule?.phone_mode,customerDetails.phone,productCart,salesConfig]);
   const shownTotal = promotionQuote?.valid===true && Number.isFinite(Number(promotionQuote.net_amount)) ? Number(promotionQuote.net_amount) : grandTotal;
-  const invalidCart = (!hasBowls && !hasProducts) || !formatAllowed ||
+  const unavailableLine = (rates && (cart.some(item=>rates[item.ingredientId]==null) ||
+    bowls.some(b=>b.payload.items.some(item=>rates[item.ingredient_id]==null)))) ||
+    productLines.some(line=>!catalog.some(product=>product.id===line.product.id && !product.sold_out));
+  const invalidCart = unavailableLine || (!hasBowls && !hasProducts) || !formatAllowed ||
     (hasBowls && (invalidSpice || invalidSauces)) || cart.length > 40 ||
     (cart.length > 0 && method === 'soup' && !soup) || (!cart.length && sauceCups.length > 0);
   function currentBowl() {
@@ -1269,11 +1287,14 @@ function App() {
         groups[category] = [];
       }
 
-      groups[category].push(item);
+      groups[category].push(rates ? {
+        ...item,price_per_100g:rates[item.id]??item.price_per_100g,
+        is_available:item.is_available!==false && rates[item.id]!=null
+      } : item);
     }
 
     return groups;
-  }, [ingredients]);
+  }, [ingredients,rates]);
 
   return (
     <>
@@ -1558,6 +1579,7 @@ function App() {
               {!visibleProductGroups.length && <p>ยังไม่มีสินค้าในหมวดนี้</p>}
             </section>}
             <section className="panel cart">
+              {unavailableLine&&formatAllowed&&<p role="status">มีรายการที่หยุดขาย กรุณานำออกก่อนสั่งอาหาร</p>}
               <h2>
                 🛒 ตะกร้าสินค้า ({cartCount})
               </h2>
@@ -1837,7 +1859,7 @@ function App() {
                   </button>}
                 </div>
 
-                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -2338,12 +2360,12 @@ function PosReceiptHistory({db,printConfig,features,latestOrderId}){
  return <section style={{border:'1px solid #ddd',padding:16,borderRadius:12}}><h3>ใบเสร็จและประวัติรับเงินทุกช่องทาง</h3><label>กระดาษ<select value={width} onChange={e=>W(e.target.value)}><option value="58">58 มม.</option><option value="80">80 มม.</option></select></label><label>ชื่อร้านบนใบเสร็จ<input value={shop} onChange={e=>S(e.target.value)}/></label><label>ข้อความท้ายใบเสร็จ<input value={footer} onChange={e=>F(e.target.value)}/></label><button type="button" onClick={load}>โหลดประวัติล่าสุด</button><p role="status">{msg}</p>{rows.map(r=><div key={r.order_id} style={{borderTop:'1px solid #ddd',padding:8}}><strong>{r.orders?.order_number||r.order_id}</strong> · {Number(r.amount).toFixed(2)} บาท · {r.cashier_name}<p>{new Date(r.created_at).toLocaleString('th-TH')}</p><button type="button" hidden={!features?.print_receipt} onClick={()=>printOrderDocument(r,false,{width,shop,footer,onError:M})}>พิมพ์ใบเสร็จ</button> <button type="button" hidden={!features?.print_kitchen} onClick={()=>printOrderDocument(r,true,{width:printOptions(printConfig,true).width,shop,footer,onError:M})}>พิมพ์ใบสั่งอาหาร</button></div>)}<p>แสดง 100 รายการล่าสุดที่ชำระแล้ว ทั้งออนไลน์และ POS ไม่เพิ่มยอดขายหรือตัดสต็อกเมื่อพิมพ์</p></section>;
 }
 
-function PosPreview({db,userId,cashierName,printConfig,features,channels}) {
+function PosPreview({db,userId,cashierName,printConfig,features,channels,liveCatalog}) {
  const canCreateQr=features?.qr_enabled && (channels?.pos_qr_enabled ?? channels?.qr_enabled);
  const rule=useContactRules(db,'pos');
  const [details,setDetails]=useState({name:'',phone:''});
  const storageKey=`mala-pos-preview-held-v1:${userId}`;
- const [foods,setFoods]=useState([]),[posSoups,setPosSoups]=useState([]),[foodId,setFoodId]=useState(''),[soupId,setSoupId]=useState(''),[posSpice,setPosSpice]=useState(''),[dry,setDry]=useState(null),[saleResult,setSaleResult]=useState(null);
+ const [initialFoods,setFoods]=useState([]),[posSoups,setPosSoups]=useState([]),[foodId,setFoodId]=useState(''),[soupId,setSoupId]=useState(''),[posSpice,setPosSpice]=useState(''),[dry,setDry]=useState(null),[saleResult,setSaleResult]=useState(null);
  const [bowlNo,setBowlNo]=useState(1),[bowlMeta,setBowlMeta]=useState({}),[sauceCfg,setSauceCfg]=useState(null),[recipes,setRecipes]=useState([]),[parts,setParts]=useState([]);
  const pendingKey=`mala-pos-pending:${userId}`;
  const [pending,setPending]=useState(()=>{try{return JSON.parse(localStorage.getItem(pendingKey)||'null')}catch{return null}});
@@ -2356,8 +2378,20 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels}) {
  const [billName,setBillName]=useState('');
  const [storageError,setStorageError]=useState('');
  function readHeld(){try{const v=JSON.parse(localStorage.getItem(storageKey)||'[]');return Array.isArray(v)?v:[];}catch{return [];}}
- const [catalogReady,setCatalogReady]=useState(false),[items,setItems]=useState([]),[cart,setCart]=useState([]),[held,setHeld]=useState(readHeld),[grams,setGrams]=useState(''),[cash,setCash]=useState(''),[rate,setRate]=useState(null),[error,setError]=useState('');
+ const [catalogReady,setCatalogReady]=useState(false),[initialItems,setItems]=useState([]),[draft,setCart]=useState([]),[held,setHeld]=useState(readHeld),[grams,setGrams]=useState(''),[cash,setCash]=useState(''),[rate,setRate]=useState(null),[error,setError]=useState('');
  useEffect(()=>{let alive=true; (async()=>{try{const results=await Promise.all([db.rpc('read_customer_catalog_326'),db.from('shop_settings').select('price_per_100g,dry_spice_enabled,dry_spice_levels').eq('id',1).single(),db.from('ingredients').select('id,name,price_per_100g,weight_options').eq('is_available',true),db.from('soups').select('id,name,spice_enabled,spice_levels').eq('is_available',true)]);for(const r of results)if(r.error)throw r.error;if(alive){setCatalogReady(true);setItems(results[0].data?.products||[]);setRate(Number(results[1].data.price_per_100g));setDry({spice_enabled:results[1].data.dry_spice_enabled,spice_levels:results[1].data.dry_spice_levels});setFoods(results[2].data||[]);setPosSoups(results[3].data||[]);}}catch(e){if(alive)setError(e.message);}})();return()=>{alive=false};},[]);
+ const currentRates=liveCatalog?.weight_prices;
+ const foods=useMemo(()=>currentRates ? initialFoods.filter(f=>currentRates[f.id]!=null)
+   .map(f=>({...f,price_per_100g:currentRates[f.id]})) : initialFoods,[initialFoods,currentRates]);
+ const items=liveCatalog?.products??initialItems;
+ const cart=useMemo(()=>{
+   if(pending||qrSale||saleLock.current)return draft;
+   return draft.map(line=>{
+     const cents=line.ingredientId ? currentRates?.[line.ingredientId]*line.grams
+       : items.find(item=>item.id===line.id)?.price*100;
+     return Number.isFinite(cents)?{...line,cents:Math.round(cents)}:line;
+   });
+ },[draft,currentRates,items,pending,qrSale]);
  function clearDraft(){
    setCart([]);
    setBowlMeta({});
@@ -2423,9 +2457,12 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels}) {
   if(!cart.length)return;
   setSaleResult(null);
   setQrSale(previous=>previous?.payment_status==='paid'?null:previous);
- },[cart]);
+ },[draft]);
  const cartKind=x=>String(x.id).startsWith('weight-')?'weight':'product';
- function allowedCart(next){const w=next.some(x=>cartKind(x)==='weight'),p=next.some(x=>cartKind(x)==='product');return !!features?.pos_enabled&&(!w||features.weighted_sales)&&(!p||features.product_sales)&&(w&&p?features.mixed_sales:p?features.product_only:true);}
+ function allowedCart(next){const w=next.some(x=>cartKind(x)==='weight'),p=next.some(x=>cartKind(x)==='product');const available=next.every(line=>cartKind(line)==='weight'
+   ? foods.some(food=>food.id===line.ingredientId)
+   : items.some(item=>item.id===line.id&&!item.sold_out));
+ return available&&!!features?.pos_enabled&&(!w||features.weighted_sales)&&(!p||features.product_sales)&&(w&&p?features.mixed_sales:p?features.product_only:true);}
  function add(x){if(pending||posBusy)return;const found=cart.find(y=>y.id===x.id);const next=found?cart.map(y=>y.id===x.id?{...y,qty:y.qty+1}:y):[...cart,{...x,qty:1}];if(!allowedCart(next)){setStorageError('รูปแบบการขายนี้ยังไม่ได้เปิดในตั้งค่าการขาย');return;}setStorageError('');setCart(next);}
  const food=foods.find(x=>x.id===foodId), soupChoice=posSoups.find(x=>x.id===soupId), spiceChoice=features?.choose_soup===false||soupId==='dry'?dry:soupChoice;
  const spiceOptions=spiceChoice?.spice_levels||allSpices;
@@ -2484,7 +2521,9 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels}) {
    if(!validBowls||(method==='cash'&&paid<posNetTotal)||saleTotal<=0)return;
    if(!window.confirm(method==='promptpay'?'สร้างบิล QR และจองสต็อก?':'ยืนยันรับเงินสด '+money(paid)+' บาท และบันทึกขายจริง?'))return;
    args={p_name:contactValue(rule,details,'name'),p_phone:contactValue(rule,details,'phone'),p_shift:shift.id,p_key:crypto.randomUUID(),p_bowls:numbers.map(n=>{const m=resolvedMeta(n),sp=m.soupId==='dry'?dry:posSoups.find(x=>x.id===m.soupId);return {cooking_method:m.soupId==='dry'?'dry':'soup',...(m.soupId==='dry'?{}:{soup_name:sp.name}),spice_level:sp.spice_enabled===false?null:m.spice,bowl_note:features?.food_notes?(m.note||''):'',items:weighted.filter(x=>(x.bowlNo||1)===n).map(x=>({ingredient_id:x.ingredientId,weight_grams:x.grams})),sauces:cups(n)}}),p_products:posProducts,p_received:method==='promptpay'?null:paid/100,p_expected_total:saleTotal/100,p_payment_method:method,p_promotion_code:posPromotionCode.trim()||null};
-   try{localStorage.setItem(pendingKey,JSON.stringify(args));}catch{setPosMsg('ไม่สามารถเก็บรหัสบิลเพื่อป้องกันการขายซ้ำ');return;}setPending(args);
+   try{localStorage.setItem(pendingKey,JSON.stringify(args));}catch{setPosMsg('ไม่สามารถเก็บรหัสบิลเพื่อป้องกันการขายซ้ำ');return;}
+   setCart(cart);
+   setPending(args);
   }
   saleLock.current=true;setPosBusy(true);setPosMsg('');
   try{const {data,error}=await db.rpc('pos_checkout_contact',{p_name:'',p_phone:'',...args});if(error)throw error;if(!data?.success)throw Error('ไม่พบผลการขาย');if(args.p_payment_method==='promptpay'&&data.payment_status!=='paid'){setQrSale(data);await loadPendingBills(shift.id);setDetails({name:'',phone:''});setPosMsg('สร้างบิล QR แล้ว ยังไม่ได้รับเงิน');return;}setQrSale(args.p_payment_method==='promptpay'?data:null);setSaleResult({...data,cashDisplay:args.p_payment_method==='cash'?{
