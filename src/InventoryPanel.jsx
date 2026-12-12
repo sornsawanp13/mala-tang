@@ -322,14 +322,21 @@ export default function InventoryPanel({db,features,userId,onRecipes,onFinance})
   const [data,setData]=useState(null),[view,setView]=useState('dashboard'),[activeKey,setActiveKey]=useState('');
   const [search,setSearch]=useState(''),[type,setType]=useState(''),[editor,setEditor]=useState(null);
   const [status,setStatus]=useState(''),[busy,setBusy]=useState(false),[revision,setRevision]=useState(0);
+  const loadSequence=React.useRef(0);
   async function load(){
+    const request=++loadSequence.current;
     const results=await Promise.all(tables.map(table=>loadTable(db,table)));
+    if(request!==loadSequence.current)return;
     setData(Object.fromEntries(tables.map((table,index)=>[table,results[index]||[]])));
     setRevision(n=>n+1);
   }
   useEffect(()=>{
     let active=true;
     load().catch(e=>{if(active)setStatus(e.message);});
+    return ()=>{active=false;loadSequence.current++;};
+  },[db,features?.show_costs]);
+  useEffect(()=>{
+    let active=true;
     check(db.from('inventory_preferences_328').select('stock_view').eq('user_id',userId).maybeSingle()).then(row=>{
       if(active&&row&&Object.hasOwn(views,row.stock_view))setView(row.stock_view);
     }).catch(e=>{if(active)setStatus(e.message);});

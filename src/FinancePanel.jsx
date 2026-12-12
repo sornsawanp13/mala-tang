@@ -140,11 +140,11 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
     db.rpc('shop_finance_report_327',{p_start:start,p_end:end}).then(({data,error})=>{
       if(!active)return;
       if(error){setReport(null);setReportError(error.message);}
-      else setReport({start,end,data});
+      else setReport({start,end,data,showCosts:features?.show_costs});
       setLoading(false);
     });
     return()=>{active=false;};
-  },[db,start,end,valid,refresh,preferencesReady]);
+  },[db,start,end,valid,refresh,preferencesReady,features?.show_costs]);
 
   async function savePreferences(){
     setSaving(true);setNotice('');
@@ -180,15 +180,15 @@ export default function FinancePanel({db,userId,onExpenses,features}) {
     try{
       const {data,error}=await db.rpc('pos_finance_reconciliation',{p_start:start,p_end:end});
       if(error)throw error;
-      setAudit({start,end,data});
+      setAudit({start,end,data,showCosts:features?.show_costs});
     }catch(error){setAuditError(error.message);}
     finally{setAuditBusy(false);}
   }
-  const data=valid && report?.start===start && report?.end===end ?report.data:null;
+  const data=valid && report?.start===start && report?.end===end && report.showCosts===features?.show_costs ?report.data:null;
   const model=data&&view?reportModel(data,period,view,goal):null;
   const table=model?visibleFinanceTable(model.table,view,features?.show_costs,features?.sales_goals):null;
   const recent=data?visibleFinanceTable([orderColumns,data.orders.slice(-10).reverse().map(orderRow)],'orders',features?.show_costs,true):null;
-  const auditData=audit?.start===start&&audit?.end===end?audit.data:null;
+  const auditData=audit?.start===start&&audit?.end===end&&audit.showCosts===features?.show_costs?audit.data:null;
   async function exportReport(format){
     try{
       const [columns,rows]=table;
