@@ -106,8 +106,8 @@ def check_role(browser, origin, role, batch=False):
             answer = dict(price_per_100g=25, chat_enabled=flags['chat_enabled'], reviews_enabled=flags['reviews_enabled'])
         elif table == 'track_customer_order_326':
             answer = tracked
-        elif table == 'customer_signage':
-            answer = {'settings': {'ads': [dict(active=True, name='QA ad', url='https://example.invalid/qa.png')]}}
+        elif table == 'read_customer_signage':
+            answer = {'ads': [dict(active=True, name='QA ad', url='https://example.invalid/qa.png')] if flags['signage_ads'] else []}
         elif table in ('list_public_order_reviews', 'order_reviews'):
             answer = [dict(id=actor, order_id=actor, rating=5, comment='QA review', created_at='2026-12-01')]
         elif table == 'submit_verified_order_review':
@@ -194,7 +194,7 @@ def check_role(browser, origin, role, batch=False):
             expect(page.get_by_label('จำนวน QA Water',exact=True)).to_have_text('1')
             print('PASS COD and payment fallback with cart intact',flush=True)
             return
-        if batch=='alerts':
+        if batch in ('alerts','signage'):
             page.goto(origin+'/?pos-display='+actor)
             ad = page.get_by_alt_text('QA ad')
             expect(ad).to_be_visible()
@@ -203,6 +203,8 @@ def check_role(browser, origin, role, batch=False):
             switch('signage_ads',True)
             expect(ad).to_be_visible()
             print('PASS signage',flush=True)
+            if batch=='signage':
+                return
             page.goto(origin)
             page.evaluate('''() => {
                 window.alerts = [];
@@ -494,7 +496,7 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
-            roles = {'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            roles = {'signage': ('owner',), 'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()

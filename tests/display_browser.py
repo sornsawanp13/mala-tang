@@ -21,8 +21,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, dir
             url = route.request.url
             if '/rpc/read_shop_features' in url:
                 route.fulfill(json=flags)
-            elif '/customer_signage?' in url:
-                route.fulfill(json={'settings': {'auto':True,'seconds':1}})
+            elif '/rpc/read_customer_signage' in url:
+                route.fulfill(json={'auto':True,'seconds':1})
             else:
                 route.fulfill(json=None, body='null',content_type='application/json')
         ctx.route('https://wtmzmlwoislumwxrffuj.supabase.co/**', backend)

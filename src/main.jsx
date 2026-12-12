@@ -2494,7 +2494,7 @@ function SignageSettings(){
  useEffect(()=>{db.from('customer_signage').select('settings').eq('id',1).single().then(({data,error})=>{if(error)setMsg(error.message);else{setCfg({...signageDefaults,...data.settings});setReady(true);}});},[]);
  function edit(i,k,v){setCfg(c=>({...c,ads:c.ads.map((a,j)=>j===i?{...a,[k]:v}:a)}));}
  async function upload(i,file){if(!file)return;setBusy(true);try{const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/gif':'gif','video/mp4':'mp4'}[file.type];if(!ext||file.size>10485760)throw Error('ไฟล์ไม่รองรับหรือเกิน 10 MB');const path=crypto.randomUUID()+'.'+ext;const {error}=await db.storage.from('customer-signage').upload(path,file);if(error)throw error;const url=db.storage.from('customer-signage').getPublicUrl(path).data.publicUrl;setCfg(c=>({...c,ads:c.ads.map((a,j)=>j===i?{...a,url,type:ext==='mp4'?'video':'image'}:a)}));}catch(e){setMsg(e.message);}finally{setBusy(false);}}
- async function save(){setBusy(true);try{const {error}=await db.from('customer_signage').update({settings:cfg}).eq('id',1);if(error)throw error;setMsg('บันทึกแล้ว');}catch(e){setMsg(e.message);}finally{setBusy(false);}}
+ async function save(){setBusy(true);try{const {error}=await db.from('customer_signage').update({settings:cfg}).eq('id',1).select('id').single();if(error)throw error;setMsg('บันทึกแล้ว');}catch(e){setMsg(e.message);}finally{setBusy(false);}}
  const field=(k,l,type='text')=><label key={k} style={{display:'grid',gap:6}}>{l}<input type={type} value={cfg[k]} onChange={e=>patch(k,e.target.value)}/></label>;
  const choice=(k,l,opts)=><label style={{display:'grid',gap:6}}>{l}<select value={cfg[k]} onChange={e=>patch(k,e.target.value)}>{opts.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>;
  const range=(k,l,min,max)=><label style={{display:'grid',gap:6}}>{l}: {cfg[k]}<input type="range" min={min} max={max} value={cfg[k]} onChange={e=>patch(k,Number(e.target.value))}/></label>;
@@ -2510,7 +2510,17 @@ function PosCustomerDisplay(){
  const [bill,setBill]=useState(null),[last,setLast]=useState(0),[now,setNow]=useState(Date.now()),[cfg,setCfg]=useState(signageDefaults),[idx,setIdx]=useState(0),[adQr,setAdQr]=useState(''),[paidAt,setPaidAt]=useState(0);
  useEffect(()=>{if(!/^[0-9a-f-]{36}$/i.test(id||'')||!window.BroadcastChannel)return;const channel=new BroadcastChannel('mala-pos-'+id);channel.onmessage=e=>{const v=e.data;if(v&&Array.isArray(v.items)&&Number.isFinite(v.total)){setBill(v);setLast(Date.now());}};channel.postMessage({ready:true});const t=setInterval(()=>setNow(Date.now()),500);return()=>{clearInterval(t);channel.close();};},[id]);
  useEffect(()=>{if(!db||!/^[0-9a-f-]{36}$/i.test(id||''))return;let alive=true,busy=false;async function poll(){if(busy)return;busy=true;try{const {data,error}=await db.rpc('read_pos_display',{p_id:id});if(alive&&!error&&data&&Array.isArray(data.items)&&Number.isFinite(data.total)){setBill(data);setLast(Date.now());}}catch{}finally{busy=false;}}poll();const t=setInterval(poll,2000);const clock=setInterval(()=>setNow(Date.now()),500);return()=>{alive=false;clearInterval(t);clearInterval(clock);};},[id]);
- useEffect(()=>{let alive=true;async function load(){if(!db)return;const {data}=await db.from('customer_signage').select('settings').eq('id',1).single();if(alive&&data)setCfg({...signageDefaults,...data.settings});}load();const t=setInterval(load,15000);return()=>{alive=false;clearInterval(t);};},[]);
+ useEffect(()=>{
+   let alive=true;
+   async function load(){
+     if(!db)return;
+     const {data}=await db.rpc('read_customer_signage');
+     if(alive)setCfg({...signageDefaults,...data});
+   }
+   load();
+   const timer=setInterval(load,15000);
+   return ()=>{alive=false;clearInterval(timer);};
+ },[features?.pos_enabled,features?.customer_display,features?.signage_ads]);
  useEffect(()=>{setPaidAt(bill?.status==='paid'?Date.now():0);},[bill?.orderNumber,bill?.status]);
  const ads=(cfg.ads||[]).filter(a=>a.active&&safeMedia(a.url)&&(!a.start||now>=Date.parse(a.start+'+07:00'))&&(!a.end||now<Date.parse(a.end+'+07:00')));const ad=features?.signage_ads&&ads[idx%Math.max(1,ads.length)];
  useEffect(()=>{const t=setTimeout(()=>setIdx(i=>i+1),Math.max(3,Math.min(60,Number(ad?.duration)||10))*1000);return()=>clearTimeout(t);},[idx,ad?.url,ad?.duration]);
