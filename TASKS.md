@@ -258,3 +258,38 @@
 - ก่อนแก้ ปิด require_order_acceptance แล้วบิลใหม่ยังบังคับรอร้าน ติดตั้ง 20261212043348_snapshot_online_acceptance ใช้ค่าร้านตอนสร้างบิล และอนุญาตเตรียม PromptPay สำหรับบิลออนไลน์ที่ไม่ต้องรอรับ ตรวจ token และสถานะเดิม
 - [qa-acceptance-switch.sql](supabase/test-bootstrap/qa-acceptance-switch.sql) ตรวจเปิด ปิด เปิดกลับ เงินสดสามใบ บิลเดิมคงเงื่อนไขเดิม สต็อก -3 และรับเงินบิลอัตโนมัติได้ ตรวจ QR สองโหมด บิลที่ต้องรอถูกปฏิเสธก่อนรับและผ่านหลังรับ ใช้หมายเลขจำลองใน transaction แล้ว rollback ตรวจ UI ติดตามด้วย QA_SWITCH_BATCH=acceptance ผ่าน
 - Preview aefa016 ตรง GitHub ตรวจ HTTP จริงด้วยสิทธิ์ anon พบ read_shop_features 200 จำนวน 70 ค่า read_payment_channels 200 read_customer_catalog_326 200 list_public_order_reviews 200 คืนรายการว่างเมื่อปิด ส่วน inventory_low_stock และ list_staff_accounts ได้ 401/42501 ทั้งคู่
+
+### POS และคูปองซ้อน
+- ตรวจ Preview 888cdc0 ตรง SHA ก่อนแก้ฐาน พบ POS ไม่เก็บ bowl_note และหาโปรโมชั่นแบบหลายรหัสเป็นรหัสเดียว ติดตั้ง 20261212043741_pos_stacked_codes_and_bowl_notes บน mala-tang-test แยกล็อกรหัสตามลำดับและบันทึกหมายเหตุรายถ้วยทั้งสองทางเข้า
+- [qa-pos-switch-batch.sql](supabase/test-bootstrap/qa-pos-switch-batch.sql) รันหลังติดตั้ง 12 สวิตช์ × เปิด ปิด เปิดกลับ ผ่าน 36 กรณี ตรวจยอดใบเสร็จ เงินทอน คูปอง 2+3 บาท และการปฏิเสธเมื่อปิด รวมตรวจข้อความใน order_bowls ผ่าน RPC ออนไลน์อีกหนึ่งกรณี ทุกรายการ rollback
+
+## ตารางติดตามสวิตช์ 329–333 • 12 ธ.ค. 2569
+
+ทุกแถวใช้หลังร้าน → เปิด–ปิดระบบและฟีเจอร์ เจ้าของใช้ save_shop_features และทุกหน้ารับค่าผ่าน read_shop_features มีหลักฐานเดิม 70 ค่าและการปฏิเสธการเขียนของพนักงาน แถวที่ระบุ UI จำลองใช้ Chromium กับ Auth/REST จำลอง คำว่า SQL หมายถึงตรวจธุรกรรมใน mala-tang-test ส่วน HTTP หมายถึงเรียกผ่านเครือข่ายจริง
+
+ทางเข้าลูกค้าใช้ Edge create-order-326 → create_customer_order_326 ส่วน POS ใช้ pos_checkout_contact → pos_create_sale_329 ทางเข้าที่มี RPC ใช้ /rest/v1/rpc/ ตามด้วยชื่อฟังก์ชัน ตารางใช้ /rest/v1/ ตามด้วยชื่อตาราง และ Edge ใช้ /functions/v1/ ตามด้วยชื่อฟังก์ชัน ทุกการตรวจที่ยังขาดให้เทียบก่อนปิด ขณะปิด และหลังเปิดกลับกับบิลเดิมและคำขอใหม่
+
+| สวิตช์ | หน้าจอและผู้ใช้ | API / RPC / Edge ที่เกี่ยวข้อง | หลักฐานและสิ่งที่ยังต้องตรวจ |
+|---|---|---|---|
+| online_enabled dine_in takeaway | ลูกค้าสั่งอาหาร | ทางเข้าลูกค้า • check_new_order_features | SQL ปิดช่องทาง บิลเดิม retry และรับเงินได้ UI dine_in บน Preview |
+| delivery_enabled zone_limits charge_delivery | ลูกค้าเลือกจัดส่ง | read_delivery_zone_quote • ทางเข้าลูกค้า | SQL เขต ค่าส่งและยอดจริง UI จัดส่งจำลอง รอ GPS จริง |
+| assign_driver require_delivery_proof | เจ้าของมอบหมาย คนส่งปิดงาน | assign_delivery_staff • register_delivery_proof • complete_driver_order • Storage | SQL บิลเก่าและใหม่ ปิดงานไร้หลักฐานถูกปฏิเสธเมื่อบังคับ MT-000247 มีไฟล์จริง |
+| require_order_acceptance | ลูกค้าติดตาม ครัวรับงาน | ทางเข้าลูกค้า • accept_customer_order • prepare_accepted_payment | SQL เงินสดและ QR • UI จำลอง รอ E2E ผ่าน Edge แบบอัตโนมัติ |
+| pos_enabled hold_bills | แคชเชียร์ POS | ทางเข้า POS • พักในเครื่อง | Preview ทดสอบบิล QR ค้าง UI จำลองพักและเรียกกลับ ตรวจปิดกะเดิมแยกจากขายใหม่ |
+| weighted_sales product_sales mixed_sales product_only multiple_bowls choose_soup choose_spice food_notes | ลูกค้าและ POS | ทั้งสองทางเข้า • guard_order_feature_options | SQL ออนไลน์ 8 คู่ SQL POS เปิด ปิด เปิดกลับ 8 ชุด รวมตรวจหมายเหตุใน order_bowls |
+| show_images is_enabled | ลูกค้าและ POS | read_customer_catalog_326 • sauce_settings • calculate_bowl_sauce_total | UI ลูกค้าจำลอง รูปเป็นการแสดงผล ยังต้องตรวจการปิดน้ำจิ้มในตะกร้าค้าง |
+| cash_enabled qr_enabled cod_enabled | ลูกค้า POS และคนส่ง | read_payment_channels • ทั้งสองทางเข้า • prepare_cod_payment • driver_confirm_cash_payment | SQL ปิดแต่ละช่องทาง UI จำลองและบิลเดิม 227–229 |
+| slip_mode | ลูกค้าและแคชเชียร์ | read_order_slip_mode • Edge upload-payment-slip • pos_attach_slip • Storage payment-slips | สามโหมด บิล 206–208 และ 227–229 |
+| promotions_enabled coupons_enabled promotion_stacking_enabled | ลูกค้าและ POS | quote_promotion_cart_329 • ทั้งสองทางเข้า | POS SQL เปิด ปิด เปิดกลับ 3 ชุด ตรวจส่วนลด คืนสิทธิ์ และโควตาพร้อมกัน 238–239 ยังต้องเทียบการปิดขณะมี quote เดิม |
+| promo_percent promo_fixed promo_minimum_amount promo_minimum_weight promo_buy_x_get_y promo_bundle promo_product promo_category promo_schedule promo_delivery | ลูกค้าและ POS | quote_promotion_cart_329 • ทั้งสองทางเข้า | qa-feature-promotion-types 20/20 ค่าส่งใช้กับจัดส่งเท่านั้น รายการราคา 29/25 และบิล 115–132 |
+| chat_enabled chat_images chat_alerts | ลูกค้าถือ token และพนักงานจัดการออเดอร์ | list_customer_chat_messages • list_staff_chat_messages • send_customer_chat_message • send_staff_chat_message • send_staff_chat_image • Edge send-chat-image / get-chat-image-url | SQL และ UI จำลอง Edge ส่งภาพลูกค้า 403/200 รอทดสอบครบสิทธิ์ผู้ส่ง/อ่าน |
+| reviews_enabled review_reply driver_reviews | ผู้ซื้อหลังปิดบิลและเจ้าของ | list_public_order_reviews • submit_verified_order_review • submit_order_review • submit_delivery_review • manage_order_review | SQL และ UI จำลอง ปิดรีวิวคนส่งยังให้คะแนนอาหารได้ |
+| inventory_menu recipes_menu expenses_enabled | เจ้าของคลัง สูตร รายจ่าย | change_stock_328 • change_inventory_stock • inventory_history_328 • produce_inventory_lot_328 • save_inventory_recipe_302 • shop_expenses • expense_categories | qa-owner-menu-batch และ qa-hidden-finance-continuity อ่านหน่วยร่วมได้ ยังขาด HTTP รายฟังก์ชัน |
+| finance_menu | เจ้าของการเงิน | shop_finance_report_327 • shop_finance_daily • shop_finance_summary • shop_order_profit • shop_order_profit_326 • pos_finance_reconciliation | SQL และ HTTP 403/200 ของรายงานรวม |
+| report_summary report_chart report_calendar report_ledger report_product report_expense report_target report_orders report_loss report_dashboard | เจ้าของเลือกรายงาน | shop_finance_report_327 ร่วมกัน • finance_preferences_327 | UI Preview ครบสองชุด สวิตช์ย่อยควบคุมการแสดงผล ข้อมูลรวมยังใช้ร่วมกัน |
+| show_costs sales_goals low_stock_alert | เจ้าของการเงินและคลัง | inventory_costs • inventory_low_stock • finance_preferences_327 • รายงานรวม | UI จำลอง ตรวจซ่อนต้นทุน/เป้าหมายและสถานะต่ำ ยังขาดการจำกัดข้อมูล API แยกตามค่า |
+| customer_display display_qr signage_ads | แคชเชียร์และจอลูกค้า | publish_pos_display • read_pos_display • customer_signage | SQL QR และ UI สองแท็บ ป้ายจำลอง รอจอจริง |
+| print_receipt print_kitchen auto_print | แคชเชียร์และครัว | pos_print_receipts • orders • window.print ในเครื่อง | UI จำลองตรวจเลขบิลและผู้คิดเงิน รอพิมพ์จริง |
+| status_alert payment_alert sound_enabled | ลูกค้าติดตาม | track_customer_order_326 • Notification และ AudioContext ในเครื่อง | UI จำลอง รอเสียงและสิทธิ์ OS จริง |
+
+ตรวจสิทธิ์เพิ่มเติมผ่าน Edge staff-accounts สำหรับเจ้าของและพนักงานเปลี่ยนรหัสครั้งแรก บัญชี QA เจ้าของสองรายระงับแล้ว คำเตือน Security Advisor คงเหลือเรื่อง RLS ไม่มี policy ในตารางภายใน ฟังก์ชัน SECURITY DEFINER สำหรับ anon/authenticated และ leaked password protection ยังต้องทบทวนราย signature และ policy ก่อนปิด 333
