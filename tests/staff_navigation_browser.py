@@ -40,6 +40,8 @@ def check_role(browser, origin, role, batch=False):
         return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
     now = int(time.time())
     token = '.'.join([encode({'alg':'HS256','typ':'JWT'}),encode(dict(user, iat=now,exp=now+3600)), 'fixture'])
+    tracked = dict(order_id=actor, order_number='MT-QA', order_status='completed',
+                   payment_status='paid', fulfillment_type='delivery', total_amount=35)
     receipts = []
     shift_id = str(uuid4())
     product_id = str(uuid4())
@@ -60,9 +62,12 @@ def check_role(browser, origin, role, batch=False):
         elif table == 'read_shop_features':
             answer = flags
         elif table == 'read_customer_catalog_326':
-            answer = {'products':[{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'sold_out':False}]}
+            answer = dict(flags, products=[dict(id=product_id,name='QA Water',unit_name='ขวด',price=15,
+                                               sold_out=False,image_url='/mala-icon.svg')])
+        elif table == 'read_payment_channels':
+            answer = {key:flags[key] for key in ('cash_enabled','qr_enabled')}
         elif table == 'products':
-            answer = [{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'is_available':True}]
+            answer = [{'id':product_id,'name':'QA Water','unit_name':'ขวด','price':15,'is_available':True,'stock_quantity':2,'low_stock_quantity':3}]
         elif table == 'pos_shifts':
             answer = [{'id':shift_id,'opened_at':'2026-12-04T00:00:00Z','opening_cash':0}]
         elif table in ('pos_receipts','pos_print_receipts'):
@@ -81,13 +86,16 @@ def check_role(browser, origin, role, batch=False):
             answer = [dict(channel='pos',name_mode='optional',phone_mode='optional')]
         elif table == 'quote_promotion_cart_329':
             answer = dict(valid=True,net_amount=request.post_data_json['p_subtotal'])
+        elif table == 'shop_finance_report_327' and batch=='alerts':
+            answer = dict(daily=[],orders=[],items=[],expenses=[],income=[])
         elif table == 'shop_finance_report_327':
             answer = None
         elif table == 'shop_settings':
             answer = dict(price_per_100g=25, chat_enabled=flags['chat_enabled'], reviews_enabled=flags['reviews_enabled'])
         elif table == 'track_customer_order_326':
-            answer = dict(order_id=actor, order_number='MT-QA', order_status='completed',
-                          payment_status='paid', fulfillment_type='delivery', total_amount=35)
+            answer = tracked
+        elif table == 'customer_signage':
+            answer = {'settings': {'ads': [dict(active=True, name='QA ad', url='https://example.invalid/qa.png')]}}
         elif table in ('list_public_order_reviews', 'order_reviews'):
             answer = [dict(id=actor, order_id=actor, rating=5, comment='QA review', created_at='2026-12-01')]
         elif table == 'submit_verified_order_review':
@@ -112,7 +120,88 @@ def check_role(browser, origin, role, batch=False):
             flags[key] = enabled
             page.evaluate("window.dispatchEvent(new Event('focus'))")
 
-        if batch and role=='owner':
+        if batch=='catalog':
+            for key, control in [('show_images', page.locator('.unit-card-image')),
+                                 ('is_enabled', button('＋ เพิ่มถ้วยน้ำจิ้ม')),
+                                 ('choose_soup', button('แบบน้ำ')),
+                                 ('food_notes', page.get_by_label('หมายเหตุสำหรับ QA Water')),
+                                 ('delivery_enabled',button('จัดส่ง'))]:
+                expect(control).to_be_visible()
+                switch(key,False)
+                expect(control).to_be_hidden()
+                switch(key,True)
+                expect(control).to_be_visible()
+                print('PASS catalog',key,flush=True)
+            button('เพิ่มจำนวน QA Water').click()
+            button('จัดส่ง').click()
+            cod=button('ชำระเงินปลายทาง')
+            qr=button('ชำระผ่าน QR Code')
+            cash=button('ชำระเงินสดที่ร้าน')
+            expect(cod).to_have_class('active')
+            switch('cod_enabled',False)
+            expect(cod).to_be_hidden()
+            expect(button('ชำระเงินสดปลายทาง')).to_be_hidden()
+            expect(qr).to_have_class('active')
+            switch('cod_enabled',True)
+            cod.click()
+            switch('cash_enabled',False)
+            expect(button('ชำระผ่าน QR Code ปลายทาง')).to_have_class('active')
+            switch('cash_enabled',True)
+            expect(button('ชำระเงินสดปลายทาง')).to_be_enabled()
+            switch('qr_enabled',False)
+            expect(button('ชำระเงินสดปลายทาง')).to_have_class('active')
+            expect(qr).to_be_disabled()
+            switch('qr_enabled',True)
+            expect(qr).to_be_enabled()
+            button('รับที่ร้าน').click()
+            cash.click()
+            expect(cash).to_have_class('active')
+            expect(page.get_by_label('จำนวน QA Water',exact=True)).to_have_text('1')
+            print('PASS COD and payment fallback with cart intact',flush=True)
+            return
+        if batch=='alerts':
+            page.goto(origin+'/?pos-display='+actor)
+            ad = page.get_by_alt_text('QA ad')
+            expect(ad).to_be_visible()
+            switch('signage_ads',False)
+            expect(ad).to_have_count(0)
+            switch('signage_ads',True)
+            expect(ad).to_be_visible()
+            print('PASS signage',flush=True)
+            page.goto(origin)
+            page.evaluate('''() => {
+                window.alerts = [];
+                window.tones = 0;
+                window.Notification = class {
+                    static permission = 'granted';
+                    constructor(title, options) { window.alerts.push(options.body); }
+                };
+                window.AudioContext = class { constructor() { window.tones++; } };
+            }''')
+            button('ติดตามออเดอร์').click()
+            expect(page.get_by_text('รีวิวออเดอร์',exact=True)).to_be_visible()
+            for enabled, sound in [(False,True),(True,False),(True,True)]:
+                flags.update(status_alert=enabled,payment_alert=enabled,sound_enabled=sound)
+                with page.expect_response('**/rpc/read_shop_features'):
+                    switch('chat_alerts',enabled)
+                page.get_by_text('แชทกับร้าน',exact=True).click()
+                expect(button('เปิดแจ้งเตือนข้อความใหม่')).to_be_visible() if enabled else expect(button('เปิดแจ้งเตือนข้อความใหม่')).to_be_hidden()
+                page.get_by_text('แชทกับร้าน',exact=True).click()
+                completed = tracked['order_status']!='completed'
+                tracked.update(order_status='completed' if completed else 'delivering',
+                               payment_status='paid' if completed else 'pending')
+                page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                expect(page.get_by_text('รีวิวออเดอร์',exact=True)).to_have_count(int(completed))
+                if enabled:
+                    page.wait_for_function('n => window.alerts.length === n',arg=2 if sound else 1)
+                    msg = page.evaluate('window.alerts.at(-1)')
+                    assert 'การชำระเงิน' in msg and 'สถานะออเดอร์' in msg
+                else:
+                    assert page.evaluate('window.alerts.length')==0
+                assert page.evaluate('window.tones')==int(enabled and sound)
+            print('PASS status, payment, audio switches',flush=True)
+            page.goto(origin)
+        if batch=='1' and role=='owner':
             button('ติดตามออเดอร์').click()
             chat = page.get_by_text('แชทกับร้าน', exact=True)
             review = page.get_by_text('รีวิวออเดอร์', exact=True)
@@ -144,6 +233,31 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='alerts':
+            button('สต็อกเพิ่มเติม').click()
+            page.get_by_label('มุมมองสต็อก').select_option('table')
+            low = page.locator('.stock-low').first
+            expect(low).to_be_visible()
+            switch('low_stock_alert',False)
+            expect(low).to_be_hidden()
+            switch('low_stock_alert',True)
+            expect(low).to_be_visible()
+            print('PASS low stock',flush=True)
+            button('การเงิน').click()
+            selector=page.get_by_label('รูปแบบรายงาน')
+            selector.select_option('target')
+            goal=page.get_by_label('เป้าหมายยอดขายสำหรับช่วงที่เลือก (บาท)')
+            expect(goal).to_be_visible()
+            switch('sales_goals',False)
+            expect(goal).to_be_hidden()
+            switch('show_costs',False)
+            expect(selector.locator('option')).to_have_count(7)
+            switch('sales_goals',True)
+            expect(goal).to_be_visible()
+            switch('show_costs',True)
+            expect(selector.locator('option')).to_have_count(10)
+            print('PASS costs and goals',flush=True)
+            return
         if batch and role=='owner':
             button('รีวิว').click()
             reply = button('บันทึกคำตอบ')
@@ -292,8 +406,9 @@ if __name__=='__main__':
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
-            batch = os.getenv('QA_SWITCH_BATCH') == '1'
-            for role in (('owner','pos') if batch else PERMISSIONS):
+            batch = os.getenv('QA_SWITCH_BATCH')
+            roles = {'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()
         server.shutdown()

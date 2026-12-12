@@ -160,7 +160,23 @@ function App() {
     return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refreshSales);};
   },[]);
   const [paymentChannels,setPaymentChannels]=useState(null);
-  useEffect(()=>{let alive=true;async function refresh(){const {data,error}=await db.rpc('read_payment_channels');if(alive)setPaymentChannels(error?null:data);}if(!db)return;refresh();const timer=setInterval(refresh,15000);return()=>{alive=false;clearInterval(timer);};},[]);
+  useEffect(()=>{
+    if(!db)return;
+    let sequence=0;
+    async function refresh(){
+      const request=++sequence;
+      const {data,error}=await db.rpc('read_payment_channels');
+      if(request===sequence)setPaymentChannels(error?null:data);
+    }
+    refresh();
+    const timer=setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    return ()=>{
+      sequence++;
+      clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+    };
+  },[]);
   const [paymentMethod,setPaymentMethod] = useState('cash');
   const [fulfillment,setFulfillment]=useState('pickup');
   const [pickupService,setPickupService]=useState('takeaway');
@@ -175,6 +191,21 @@ function App() {
   },[features,pickupService,fulfillment]);
   const rule=useContactRules(db,fulfillment==='delivery'?'delivery':pickupService);
   const [codType,setCodType]=useState('cash');
+  useEffect(()=>{
+    if(!paymentChannels || !features)return;
+    const cash=paymentChannels.cash_enabled;
+    const qr=paymentChannels.qr_enabled;
+    if(!cash && !qr)return;
+    if(!cash)setCodType('promptpay');
+    if(!qr)setCodType('cash');
+    const pickupCash=fulfillment==='pickup' && cash;
+    if(paymentMethod==='cash' && pickupCash)return;
+    if(paymentMethod==='cod' && features.cod_enabled)return;
+    if(paymentMethod==='promptpay' && qr)return;
+    if(pickupCash)setPaymentMethod('cash');
+    else if(features.cod_enabled && cash)setPaymentMethod('cod');
+    else if(qr)setPaymentMethod('promptpay');
+  },[paymentChannels,features,fulfillment,paymentMethod]);
   const [customerDetails,setCustomerDetails]=useState({name:'',phone:'',address:'',note:'',latitude:null,longitude:null});
   const [manualGps,setManualGps]=useState({latitude:'',longitude:''});
   const [gpsBusy,setGpsBusy]=useState(false);
@@ -900,7 +931,7 @@ function App() {
     setCart([]);
   }
 
-  const channelAllowed=features?.online_enabled && (fulfillment==='delivery'?features.delivery_enabled:features[pickupService]) && (paymentMethod!=='cod'||features.cod_enabled) && paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
+  const channelAllowed=features?.online_enabled && !(fulfillment==='delivery'&&paymentMethod==='cash') && (fulfillment==='delivery'?features.delivery_enabled:features[pickupService]) && (paymentMethod!=='cod'||features.cod_enabled) && paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
   async function submitOrder() {
     if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
@@ -1618,7 +1649,7 @@ function App() {
 
               {bowls.map((b,i)=><div className="line" key={b.key}><span>ถ้วยที่ {i+1} · {b.weight} กรัม · {money(bowlPrices[i])} บาท</span><button onClick={()=>setBowls(old=>old.filter(x=>x.key!==b.key))}>ลบถ้วย</button></div>)}
               {!formatAllowed && cartCount>0 && <p role="status">ร้านยังไม่เปิดขายในรูปแบบที่เลือก กรุณาปรับรายการในตะกร้า</p>}
-              <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].filter(([v])=>v==='delivery'?features?.delivery_enabled:features?.takeaway||features?.dine_in).map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>{setFulfillment(v);if(v==='delivery'&&paymentMethod==='cash')setPaymentMethod('cod');}}>{l}</button>)}</div>
+              <h3>เลือกรับอาหาร</h3><div className="choices">{[['pickup','รับที่ร้าน'],['delivery','จัดส่ง']].filter(([v])=>v==='delivery'?features?.delivery_enabled:features?.takeaway||features?.dine_in).map(([v,l])=><button key={v} className={fulfillment===v?'active':''} onClick={()=>setFulfillment(v)}>{l}</button>)}</div>
               <section className="checkout-details">
                 {fulfillment==='pickup'&&<label>รูปแบบรับอาหาร<select value={pickupService} onChange={e=>setPickupService(e.target.value)}>{features?.takeaway&&<option value="takeaway">สั่งกลับบ้าน</option>}{features?.dine_in&&<option value="dine_in">รับประทานที่ร้าน</option>}</select></label>}
                 <ContactFields rule={rule} details={customerDetails} setDetails={setCustomerDetails}/>
@@ -1639,7 +1670,7 @@ function App() {
               </section>
                <h3>เลือกวิธีชำระเงิน</h3>
               <div className="choices"><button disabled={fulfillment==='delivery'||!paymentChannels?.cash_enabled} className={paymentMethod==='cash'?'active':''} onClick={()=>setPaymentMethod('cash')}>ชำระเงินสดที่ร้าน</button><button disabled={!paymentChannels?.qr_enabled} className={paymentMethod==='promptpay'?'active':''} onClick={()=>setPaymentMethod('promptpay')}>ชำระผ่าน QR Code</button><button hidden={!features?.cod_enabled} disabled={!paymentChannels?.cash_enabled&&!paymentChannels?.qr_enabled} className={paymentMethod==='cod'?'active':''} onClick={()=>setPaymentMethod('cod')}>ชำระเงินปลายทาง</button></div>
-               {paymentMethod==='cod'&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
+               {paymentMethod==='cod'&&features?.cod_enabled&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
                 disabled={!!contactError(rule,customerDetails)||!channelAllowed||invalidCart||submitting||!!pending||promotionBusy||(promotionCode.trim()&&promotionQuote?.valid!==true)||(fulfillment==='delivery'&&(customerDetails.name.trim().length<2||!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||customerDetails.phone.replace(/\D/g,'').length<8||customerDetails.phone.replace(/\D/g,'').length>15||!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
