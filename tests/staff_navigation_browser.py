@@ -28,12 +28,12 @@ OWNER_MENUS = ['จัดการวัตถุดิบ', 'การเงิ
                'พื้นที่จัดส่ง', 'รีวิว', 'พนักงานและสิทธิ์', 'จัดการน้ำซุป', 'จัดการน้ำจิ้ม']
 
 
-def check_role(browser, origin, role):
+def check_role(browser, origin, role, batch=False):
     actor = str(uuid4())
     email = f'{role}@example.com'
     user = {'id': actor, 'email': email, 'aud': 'authenticated', 'role': 'authenticated'}
     flags = {row['key']: True for row in json.loads((ROOT/'src/featureCatalog.json').read_text())}
-    flags.update(slip_mode='none',auto_print=False)
+    flags.update(slip_mode='none',auto_print=batch)
     staff = dict(user_id=actor, is_active=True, role='owner' if role=='owner' else 'staff',
                  permissions=PERMISSIONS[role], display_name=role)
     def encode(value):
@@ -84,7 +84,15 @@ def check_role(browser, origin, role):
         elif table == 'shop_finance_report_327':
             answer = None
         elif table == 'shop_settings':
-            answer = {'price_per_100g':25}
+            answer = dict(price_per_100g=25, chat_enabled=flags['chat_enabled'], reviews_enabled=flags['reviews_enabled'])
+        elif table == 'track_customer_order_326':
+            answer = dict(order_id=actor, order_number='MT-QA', order_status='completed',
+                          payment_status='paid', fulfillment_type='delivery', total_amount=35)
+        elif table in ('list_public_order_reviews', 'order_reviews'):
+            answer = [dict(id=actor, order_id=actor, rating=5, comment='QA review', created_at='2026-12-01')]
+        elif table == 'submit_verified_order_review':
+            assert request.post_data_json['p_delivery_rating'] is None
+            answer = True
         elif 'application/vnd.pgrst.object' in request.headers.get('accept',''):
             answer = {}
         else:
@@ -94,13 +102,90 @@ def check_role(browser, origin, role):
     context.route('**/*',backend)
     try:
         page=context.new_page()
+        if batch:
+            page.set_default_timeout(5000)
+            entry = dict(id=actor, number='MT-QA', token='a'*64)
+            page.add_init_script("localStorage.setItem('mala-tracking-v1',"+json.dumps(json.dumps([entry]))+")")
         page.goto(origin)
         button=lambda name:page.get_by_role('button',name=name,exact=True)
+        def switch(key, enabled):
+            flags[key] = enabled
+            page.evaluate("window.dispatchEvent(new Event('focus'))")
+
+        if batch and role=='owner':
+            button('ติดตามออเดอร์').click()
+            chat = page.get_by_text('แชทกับร้าน', exact=True)
+            review = page.get_by_text('รีวิวออเดอร์', exact=True)
+            chat.click()
+            review.click()
+            upload = page.get_by_label('แนบรูป')
+            upload.set_input_files(dict(name='qa.png', mimeType='image/png', buffer=b'qa'))
+            expect(button('ส่งข้อความ')).to_be_enabled()
+            for key, control in [('chat_images',upload), ('chat_alerts',button('เปิดแจ้งเตือนข้อความใหม่')),
+                                 ('driver_reviews',page.get_by_label('คะแนนการจัดส่งและพนักงานจัดส่ง')),
+                                 ('chat_enabled',chat), ('reviews_enabled',review)]:
+                expect(control).to_be_visible()
+                switch(key,False)
+                expect(control).to_be_hidden()
+                if key=='chat_images':
+                    expect(button('ส่งข้อความ')).to_be_disabled()
+                if key=='driver_reviews':
+                    button('ส่งรีวิว').click()
+                    expect(page.get_by_text('ส่งรีวิวแล้ว ขอบคุณค่ะ')).to_be_visible()
+                if key=='reviews_enabled':
+                    expect(page.get_by_text('QA review')).to_be_hidden()
+                switch(key,True)
+                expect(control).to_be_visible()
+                print('PASS customer',key,flush=True)
+            expect(page.get_by_text('QA review')).to_be_visible()
+            page.goto(origin)
         button('หลังร้าน').click()
         page.get_by_label('อีเมล').fill(email)
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch and role=='owner':
+            button('รีวิว').click()
+            reply = button('บันทึกคำตอบ')
+            for key in ('review_reply','reviews_enabled'):
+                expect(reply).to_be_visible()
+                switch(key,False)
+                expect(reply).to_be_hidden()
+                switch(key,True)
+                expect(reply).to_be_visible()
+                print('PASS owner',key,flush=True)
+            return
+        if batch and role=='pos':
+            button('POS รับชำระเงิน').click()
+            page.on('dialog',lambda dialog:dialog.accept())
+            page.evaluate('''() => {
+                const open = window.open.bind(window);
+                window.printJobs = [];
+                window.open = (...args) => {
+                    const popup = open(...args);
+                    popup.print = () => {window.printJobs.push(popup.document.body.innerText); popup.close()};
+                    return popup;
+                };
+            }''')
+            button('QA Water 15.00 บาท').click()
+            page.get_by_role('spinbutton',name='เงินสดที่รับ').fill('20')
+            button('บันทึกขายเงินสดจริง').click()
+            page.wait_for_function('window.printJobs.length === 1')
+            assert 'QA POS' in page.evaluate('window.printJobs[0]')
+            for key,name in [('print_receipt','พิมพ์ใบเสร็จ'),('print_kitchen','พิมพ์ใบสั่งอาหาร')]:
+                expect(button(name)).to_be_visible()
+                switch(key,False)
+                expect(button(name)).to_be_hidden()
+                switch(key,True)
+                expect(button(name)).to_be_visible()
+                button(name).click()
+                print('PASS POS',key,flush=True)
+            page.wait_for_function('window.printJobs.length === 3')
+            jobs=page.evaluate('window.printJobs')
+            assert 'ใบสั่งอาหาร' in jobs[-1] and all('MT-LOCAL-RECEIPT' in job for job in jobs)
+            assert len(receipts)==1
+            print('PASS auto print and reprint',flush=True)
+            return
         for width,height in ((390,844),(768,1024),(1366,768)):
             page.set_viewport_size({'width':width,'height':height})
             for name in OWNER_MENUS:
@@ -207,7 +292,8 @@ if __name__=='__main__':
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
-            for role in PERMISSIONS:
-                check_role(browser,f'http://127.0.0.1:{server.server_port}',role)
+            batch = os.getenv('QA_SWITCH_BATCH') == '1'
+            for role in (('owner','pos') if batch else PERMISSIONS):
+                check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()
         server.shutdown()
