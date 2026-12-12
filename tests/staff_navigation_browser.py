@@ -2,6 +2,7 @@
 Auth and REST responses are fixtures. This suite never accesses Supabase.
 """
 import base64
+import csv
 import json
 import os
 import time
@@ -12,6 +13,8 @@ from shutil import which
 from threading import Thread
 from urllib.parse import urlsplit
 from uuid import uuid4
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -265,6 +268,24 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='export':
+            button('สต็อกเพิ่มเติม').click()
+            page.get_by_label('มุมมองสต็อก').select_option('table')
+            expect(page.locator('.stock-low').first).to_be_visible()
+            with page.expect_download() as download:
+                button('ส่งออก CSV').click()
+            with download.value.path().open(encoding='utf-8-sig') as stream:
+                rows = list(csv.reader(stream))
+            water = next(row for row in rows if row[0]=='QA Water')
+            assert water[3:7]==['ขวด','2','2','3'],water
+            with page.expect_download() as download:
+                button('ส่งออก Excel').click()
+            with ZipFile(download.value.path()) as book:
+                sheet = ElementTree.fromstring(book.read('xl/worksheets/sheet1.xml'))
+            records = [[''.join(cell.itertext()) for cell in row] for row in sheet.findall('.//{*}row')]
+            assert water in records, records
+            print('PASS stock CSV and XLSX values')
+            return
         if batch=='store':
             button('ตั้งค่าร้าน').click()
             form = page.locator('.store-settings-form')
@@ -473,7 +494,7 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
-            roles = {'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            roles = {'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()
