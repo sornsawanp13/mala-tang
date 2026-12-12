@@ -120,6 +120,29 @@ def check_role(browser, origin, role, batch=False):
             flags[key] = enabled
             page.evaluate("window.dispatchEvent(new Event('focus'))")
 
+        if batch=='acceptance':
+            tracked.update(order_status='pending',payment_status='pending',payment_method='promptpay',
+                           acceptance_required=True, waiting_for_acceptance=True)
+            button('ติดตามออเดอร์').click()
+            wait=page.get_by_text('กรุณารอร้านตอบรับก่อนชำระเงิน')
+            qr=button('ชำระผ่าน QR Code')
+            expect(wait).to_be_visible()
+            expect(qr).to_have_count(0)
+            switch('require_order_acceptance',False)
+            expect(wait).to_be_visible()
+            tracked.update(acceptance_required=False,waiting_for_acceptance=False)
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(qr).to_be_visible()
+            switch('require_order_acceptance',True)
+            tracked.update(acceptance_required=True,waiting_for_acceptance=True)
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(wait).to_be_visible()
+            expect(qr).to_have_count(0)
+            tracked.update(accepted_at='2026-12-12T00:00:00Z',waiting_for_acceptance=False)
+            page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(qr).to_be_visible()
+            print('PASS QR before and after acceptance, automatic and manual',flush=True)
+            return
         if batch=='catalog':
             for key, control in [('show_images', page.locator('.unit-card-image')),
                                  ('is_enabled', button('＋ เพิ่มถ้วยน้ำจิ้ม')),
@@ -407,7 +430,7 @@ if __name__=='__main__':
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
-            roles = {'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            roles = {'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()

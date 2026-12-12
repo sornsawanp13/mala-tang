@@ -948,7 +948,6 @@ function App() {
       const payload = pending || {
         idempotency_key:crypto.randomUUID(),
         request_token:Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),
-        acceptance_required:true,
         payment_method:paymentMethod,
         fulfillment_type:fulfillment,
         order_service:fulfillment==='delivery'?'delivery':pickupService,
@@ -986,6 +985,10 @@ function App() {
       setCart([]); setBowls([]); setSauceCups([]);
       setPage('tracking');
       if(data.waiting_for_acceptance){setNotice('ส่งออเดอร์แล้ว รอร้านตอบรับ');return;}
+      if(data.payment_method==='promptpay'){
+        setNotice('รับออเดอร์ '+data.order_number+' แล้ว กดชำระผ่าน QR Code ในหน้าติดตาม');
+        return;
+      }
       setNotice('รับออเดอร์ '+data.order_number+' ยอดชำระทั้งหมด '+money(data.total_amount)+' บาท '+(data.payment_method==='cod'?'ชำระเงินปลายทางเมื่อได้รับอาหาร':'กรุณาชำระเงินสดที่ร้าน'));
     } catch(e) { setNotice(e.message); }
     finally { submitLock.current=false; setSubmitting(false); }
@@ -1324,7 +1327,7 @@ function App() {
                 <p>{({cash:'ชำระเงินสดที่ร้าน',promptpay:'ชำระผ่าน QR Code',cod:o.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'})[o.payment_method]||o.payment_method} · {status==='cancelled' && o.payment_status==='pending'?'ไม่ต้องชำระเงิน':waiting?'ยังไม่เปิดรับชำระเงิน':payLabels[o.payment_status]||o.payment_status}</p>
                 {(o.products||[]).map(item=><div className="line" key={item.id}><span>{item.name} × {item.quantity}{item.note && <small className="unit-order-note">หมายเหตุ: {item.note}</small>}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
                 {waiting && <p>กรุณารอร้านตอบรับก่อนชำระเงิน</p>}
-                {!waiting && o.accepted_at && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
+                {!waiting && (o.acceptance_required===false || o.accepted_at) && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
                 {o.payment_method==='cod' && o.cod_payment_type==='promptpay' && (delivery?status==='arrived':status==='ready') && ['pending','rejected'].includes(o.payment_status) && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payCod(h,o.payment_status==='rejected')}>{o.payment_status==='rejected'?'ส่งสลิปใหม่':'ชำระผ่าน QR Code ปลายทาง'}</button>}
                 {(deliverySettings.chat||deliverySettings.reviews)&&<OrderInteractions features={features} db={db} history={h} order={o} chatEnabled={deliverySettings.chat} reviewsEnabled={deliverySettings.reviews}/>}
                 {cancelled && <div role="status" style={{padding:20,border:'2px solid #dc2626',borderRadius:12,textAlign:'center',background:'#fff5f5',color:'#991b1b'}}><h2>✕ ออเดอร์ถูกยกเลิก</h2><strong>{o.order_number}</strong>{o.cancelled_by==='shop' && <p>ร้านไม่สามารถรับออเดอร์ของคุณได้</p>}<p>เหตุผล: {o.cancellation_reason||'ไม่ระบุ'}</p>{o.payment_status==='pending' && <strong>ไม่ต้องชำระเงิน</strong>}</div>}

@@ -253,3 +253,8 @@
 - QA_SWITCH_BATCH=alerts ผ่านป้ายโฆษณา สถานะและการชำระเงิน การเรียก AudioContext สต็อกต่ำ เป้าหมาย และการแสดงต้นทุน ด้วย Chromium และ fixture ในเครื่อง ตรวจคำสั่งเรียกแจ้งเตือนและเสียงเท่านั้น
 - QA_SWITCH_BATCH=catalog ผ่าน 6 กลุ่ม ปิด/เปิดภาพสินค้า น้ำจิ้ม ตัวเลือกซุป หมายเหตุ จัดส่ง และสลับ COD เงินสด QR แก้การค้างตัวเลือก COD ตอนปิดบริการและป้องกันส่งคำสั่งจัดส่งด้วยเงินสดหน้าร้าน ตะกร้ายังมี 1 ชิ้นหลังเปลี่ยนช่องทาง
 - ตรวจ public 54/54 ตารางเปิด RLS พบ policy public 102 และ Storage 14 ติดตั้ง 20261212042932_restrict_staff_rpc_execution ตรวจ effective EXECUTE ของ RPC หลังร้าน 52 signatures ก่อนแก้ anon เรียกถึงตัวฟังก์ชันได้ 46 หลังแก้ 0 ส่วน authenticated และ service_role ได้ 52 ต้องผ่านการตรวจสิทธิ์ภายในต่อไป qa-role-private-reads ผ่าน 4 บทบาท × 3 ทางอ่านหลังแก้ ตรวจ Preview cee1005 ตรง SHA แล้ว
+
+### การตอบรับออเดอร์
+- ก่อนแก้ ปิด require_order_acceptance แล้วบิลใหม่ยังบังคับรอร้าน ติดตั้ง 20261212043348_snapshot_online_acceptance ใช้ค่าร้านตอนสร้างบิล และอนุญาตเตรียม PromptPay สำหรับบิลออนไลน์ที่ไม่ต้องรอรับ ตรวจ token และสถานะเดิม
+- [qa-acceptance-switch.sql](supabase/test-bootstrap/qa-acceptance-switch.sql) ตรวจเปิด ปิด เปิดกลับ เงินสดสามใบ บิลเดิมคงเงื่อนไขเดิม สต็อก -3 และรับเงินบิลอัตโนมัติได้ ตรวจ QR สองโหมด บิลที่ต้องรอถูกปฏิเสธก่อนรับและผ่านหลังรับ ใช้หมายเลขจำลองใน transaction แล้ว rollback ตรวจ UI ติดตามด้วย QA_SWITCH_BATCH=acceptance ผ่าน
+- Preview aefa016 ตรง GitHub ตรวจ HTTP จริงด้วยสิทธิ์ anon พบ read_shop_features 200 จำนวน 70 ค่า read_payment_channels 200 read_customer_catalog_326 200 list_public_order_reviews 200 คืนรายการว่างเมื่อปิด ส่วน inventory_low_stock และ list_staff_accounts ได้ 401/42501 ทั้งคู่
