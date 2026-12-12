@@ -1,4 +1,5 @@
 import ShopFeatures,{useShopFeatures} from './ShopFeatures';
+import {promotionInput, promotionInstant} from './promotionTime';
 import {printOptions, printOrderDocument} from './orderPrint';
 import {ContactFields,ContactSettings,useContactRules,contactValue,contactError} from './CheckoutContact';
 import { notifyChat } from './chatNotification';
@@ -2614,10 +2615,9 @@ function PromotionManagementPanel({db}){
    if(!audit.error)setHistory(audit.data||[]);
  }
  useEffect(()=>{load().catch(e=>setMessage(e.message));},[]);
- function asInput(value){if(!value)return '';return String(value).slice(0,16);}
  function edit(row){
    setForm({...blank,...row,
-     starts_at:asInput(row.starts_at),ends_at:asInput(row.ends_at),
+     starts_at:promotionInput(row.starts_at),ends_at:promotionInput(row.ends_at),
      maximum_discount:row.maximum_discount??'',usage_limit:row.usage_limit??'',
      usage_limit_per_customer:row.usage_limit_per_customer??'',
      discount_value:String(row.discount_value??''),minimum_amount:String(row.minimum_amount??0),
@@ -2640,8 +2640,8 @@ function PromotionManagementPanel({db}){
        maximum_discount:numberOrNull(form.maximum_discount),channel_scope:form.channel_scope,
        coupon_required:form.coupon_required,stackable:form.stackable,release_on_cancel:form.release_on_cancel,is_active:form.is_active,
        usage_limit:numberOrNull(form.usage_limit),usage_limit_per_customer:numberOrNull(form.usage_limit_per_customer),
-       starts_at:form.starts_at?new Date(form.starts_at).toISOString():null,
-       ends_at:form.ends_at?new Date(form.ends_at).toISOString():null,
+       starts_at:promotionInstant(form.starts_at),
+       ends_at:promotionInstant(form.ends_at),
        buy_quantity:numberOrNull(form.buy_quantity),reward_quantity:numberOrNull(form.reward_quantity),
        reward_product_id:form.reward_product_id||null,bundle_price:numberOrNull(form.bundle_price),
        target_product_ids:ids(form.target_product_ids),target_category_ids:ids(form.target_category_ids),
@@ -2671,8 +2671,8 @@ function PromotionManagementPanel({db}){
    <label style={field}>น้ำหนักขั้นต่ำ (กรัม)<input style={input} type="number" min="0" step="1" value={form.minimum_weight_grams} onChange={e=>set('minimum_weight_grams',e.target.value)}/></label>
    <label style={field}>ส่วนลดสูงสุด<input style={input} type="number" min="0" step="0.01" value={form.maximum_discount} onChange={e=>set('maximum_discount',e.target.value)}/></label>
    <label style={field}>ช่องทาง<select style={input} value={form.channel_scope} onChange={e=>set('channel_scope',e.target.value)}><option value="online">ออนไลน์</option><option value="pos">POS</option><option value="both">ทั้งสองช่องทาง</option></select></label>
-   <label style={field}>เริ่มใช้<input style={input} type="datetime-local" value={form.starts_at} onChange={e=>set('starts_at',e.target.value)}/></label>
-   <label style={field}>หมดอายุ<input style={input} type="datetime-local" value={form.ends_at} onChange={e=>set('ends_at',e.target.value)}/></label>
+   <label style={field}>เริ่มใช้ (เวลาไทย)<input style={input} type="datetime-local" step="any" value={form.starts_at} onChange={e=>set('starts_at',e.target.value)}/></label>
+   <label style={field}>หมดอายุ (เวลาไทย)<input style={input} type="datetime-local" step="any" value={form.ends_at} onChange={e=>set('ends_at',e.target.value)}/></label>
    <label style={field}>สิทธิ์รวม<input style={input} type="number" min="1" value={form.usage_limit} onChange={e=>set('usage_limit',e.target.value)}/></label>
    <label style={field}>สิทธิ์ต่อคน<input style={input} type="number" min="1" value={form.usage_limit_per_customer} onChange={e=>set('usage_limit_per_customer',e.target.value)}/></label>
    <label style={field}>ซื้อ X<input style={input} type="number" min="1" value={form.buy_quantity} onChange={e=>set('buy_quantity',e.target.value)}/></label>

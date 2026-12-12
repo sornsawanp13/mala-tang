@@ -35,8 +35,12 @@ def check_role(browser, origin, role, batch=False):
     actor = str(uuid4())
     email = f'{role}@example.com'
     user = {'id': actor, 'email': email, 'aud': 'authenticated', 'role': 'authenticated'}
-    flags = {row['key']: True for row in json.loads((ROOT/'src/featureCatalog.json').read_text())}
-    flags.update(slip_mode='none',auto_print=batch)
+    catalog = json.loads((ROOT/'src/featureCatalog.json').read_text())
+    flags = {row['key']: True for row in catalog}
+    flags.update(slip_mode='none',auto_print=bool(batch))
+    promo = dict(id=actor, code='QAWEIGHT',name='QA weight',promotion_type='minimum_weight',
+                 offer_price_per_100g=25,discount_value=0,starts_at='2026-12-01T09:00:00+00:00',
+                 ends_at='2026-12-31T17:00:00+00:00')
     staff = dict(user_id=actor, is_active=True, role='owner' if role=='owner' else 'staff',
                  permissions=PERMISSIONS[role], display_name=role)
     def encode(value):
@@ -66,6 +70,17 @@ def check_role(browser, origin, role, batch=False):
             answer = [staff]
         elif table == 'read_shop_features':
             answer = flags
+        elif table == 'save_shop_features' and batch=='settings':
+            args=request.post_data_json
+            assert args['p_old']==flags
+            flags.update(args['p_new'])
+            answer=True
+        elif table == 'promotions' and batch=='settings':
+            if request.method=='PATCH':
+                promo.update(request.post_data_json)
+                answer={'id':actor}
+            else:
+                answer=[promo]
         elif table == 'read_customer_catalog_326':
             answer = dict(flags, products=[dict(id=product_id,name='QA Water',unit_name='ขวด',price=15,
                                                sold_out=False,image_url='/mala-icon.svg')])
@@ -98,7 +113,7 @@ def check_role(browser, origin, role, batch=False):
             answer = dict(daily=[],orders=[],items=[],expenses=[],income=[])
         elif table == 'shop_finance_report_327':
             answer = None
-        elif table == 'shop_settings' and batch=='store':
+        elif table == 'shop_settings' and batch in ('store','settings'):
             if request.method=='PATCH':
                 shop.update(request.post_data_json)
             answer=shop
@@ -270,6 +285,38 @@ def check_role(browser, origin, role, batch=False):
         page.get_by_label('รหัสผ่าน').fill('local fixture')
         button('เข้าสู่ระบบ').click()
         expect(button('ออเดอร์')).to_be_visible()
+        if batch=='settings':
+            button('ตั้งค่าร้าน').click()
+            page.get_by_label('ราคาปกติหม่าล่าต่อขีด').fill('29')
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(page.get_by_text('บันทึกการตั้งค่าร้านแล้ว')).to_be_visible()
+            assert shop['price_per_100g']==29
+            button('โปรโมชั่นและคูปอง').click()
+            page.locator('article').filter(has_text='QAWEIGHT').get_by_text('แก้ไข',exact=True).click()
+            expect(page.get_by_label('เริ่มใช้ (เวลาไทย)')).to_have_value('2026-12-01T16:00')
+            expect(page.get_by_label('หมดอายุ (เวลาไทย)')).to_have_value('2027-01-01T00:00')
+            page.get_by_label('ราคาโปรโมชั่นต่อขีด').fill('24.50')
+            button('บันทึกการแก้ไข').click()
+            expect(page.get_by_text('โปรโมชั่นบันทึกแล้ว',exact=False)).to_be_visible()
+            assert promo['offer_price_per_100g']==24.5
+            assert promo['starts_at']=='2026-12-01T09:00:00.000Z'
+            assert promo['ends_at']=='2026-12-31T17:00:00.000Z'
+            print('PASS owner price, offer and expiry in Bangkok time',flush=True)
+            button('เปิด–ปิดระบบและฟีเจอร์').click()
+            baseline=flags.copy()
+            for enabled,mode in [(False,'required'),(True,'optional'),(True,'none')]:
+                for item in catalog:
+                    if item['key']=='slip_mode':
+                        page.get_by_role('combobox',name=item['label']).select_option(mode)
+                    elif flags[item['key']]!=enabled:
+                        page.get_by_role('switch',name=item['label'],exact=True).set_checked(enabled)
+                button('ตรวจสอบผลกระทบ').click()
+                button('ยืนยันบันทึก').click()
+                expect(page.get_by_text('บันทึกแล้ว',exact=True)).to_be_visible()
+                assert flags=={k:mode if k=='slip_mode' else enabled for k in baseline}
+                print('PASS owner settings',len(flags),enabled,mode,flush=True)
+            assert flags==baseline
+            return
         if batch=='export':
             button('สต็อกเพิ่มเติม').click()
             page.get_by_label('มุมมองสต็อก').select_option('table')
@@ -497,6 +544,7 @@ if __name__=='__main__':
             browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
             batch = os.getenv('QA_SWITCH_BATCH')
             roles = {'signage': ('owner',), 'export': ('owner',), 'store': ('owner',), 'acceptance': ('owner',), 'catalog': ('owner',), 'alerts': ('owner',), '1': ('owner','pos')}
+            roles['settings']=('owner',)
             for role in roles.get(batch,PERMISSIONS):
                 check_role(browser,f'http://127.0.0.1:{server.server_port}',role,batch)
             browser.close()

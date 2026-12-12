@@ -30,8 +30,17 @@ function summarize(rows) {
 const column = (label,money=false) => ({label,money});
 const dailyColumns=[column('วันที่ / เดือน'),column('ยอดขาย',true),column('รายรับอื่น',true),column('ต้นทุนที่บันทึก',true),column('รายจ่าย',true),column('กำไร–ขาดทุน',true)];
 const dailyRow = (label,row) => [label,row.sales,row.other_income,row.recorded_cost,row.expenses,row.net];
-const orderColumns=[column('ออเดอร์'),column('วันที่รับเงิน'),column('ช่องทาง'),column('วิธีชำระ'),column('ยอดขาย',true),column('ต้นทุนที่บันทึก',true),column('กำไรขั้นต้นตามต้นทุนที่บันทึก',true)];
-const orderRow = row => [row.number,row.date,row.channel==='pos'?'รับเงินผ่าน POS':'ออนไลน์',({cash:'เงินสด',promptpay:'PromptPay'})[row.payment_method]||'ไม่ระบุ',num(row.revenue),num(row.recorded_cost),num(row.gross_profit)];
+const orderColumns=[column('ออเดอร์'),column('วันที่รับเงิน'),column('ช่องทาง'),column('วิธีชำระ'),column('ยอดขาย',true),column('ต้นทุนที่บันทึก',true),column('กำไรขั้นต้นตามต้นทุนที่บันทึก',true),column('สถานะต้นทุน')];
+function orderRow(row) {
+  const incomplete = row.costs_ready === false || row.recorded_cost == null || row.gross_profit == null;
+  const method = ({cash:'เงินสด',promptpay:'PromptPay'})[row.payment_method] || 'ไม่ระบุ';
+  return [
+    row.number, row.date, row.channel==='pos'?'รับเงินผ่าน POS':'ออนไลน์', method, num(row.revenue),
+    incomplete && Number(row.recorded_cost)===0 ? null : num(row.recorded_cost),
+    incomplete ? null : num(row.gross_profit),
+    incomplete ? 'ต้นทุนไม่ครบ' : 'ครบตามขอบเขตรายงาน'
+  ];
+}
 const itemColumns=[column('รายการ'),column('ประเภท'),column('หน่วย'),column('ปริมาณขาย'),column('ยอดขาย',true),column('ต้นทุนที่บันทึก',true),column('กำไรขั้นต้น',true),column('บรรทัดที่ต้นทุนไม่ครบ'),column('บรรทัดที่ขายขาดทุน')];
 const itemRow = row => [row.name,row.kind==='product'?'สินค้า':'วัตถุดิบ',row.unit,num(row.quantity),num(row.revenue),num(row.recorded_cost),num(row.gross_profit),num(row.incomplete),num(row.loss_lines)];
 const metricsColumns=[column('รายการ'),column('ยอด',true)];

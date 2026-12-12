@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dateRange,reportModel} from '../src/financeModel.js';
+import {dateRange,reportModel,orderRow,orderColumns,visibleFinanceTable} from '../src/financeModel.js';
 
 const data={
   daily:[{date:'2026-11-30',sales:15,recorded_cost:3,orders:1,pos_sales:15},
@@ -37,6 +37,15 @@ test('Incomplete costs suppress profit and break-even',()=>{
   const unknown={...data,daily:[{...data.daily[1],incomplete:1}]};
   assert.equal(reportModel(unknown,'day','summary',null).totals.net,null);
   assert.equal(reportModel(unknown,'day','target',null).table[1].at(-1)[1],null);
+});
+
+test('Incomplete historical orders retain sales, mask zero placeholders and protect cost status',()=>{
+  const legacy={...data.orders[0], costs_ready:false, recorded_cost:0, gross_profit:null};
+  const row=orderRow(legacy);
+  assert.deepEqual(row.slice(4),[15,null,null,'ต้นทุนไม่ครบ']);
+  assert.deepEqual(orderRow({...legacy,recorded_cost:3}).slice(5),[3,null,'ต้นทุนไม่ครบ']);
+  assert.deepEqual(orderRow({...legacy,costs_ready:true,gross_profit:15}).slice(5),[0,15,'ครบตามขอบเขตรายงาน']);
+  assert.deepEqual(visibleFinanceTable([orderColumns,[row]],'orders',false,true)[1],[row.slice(0,5)]);
 });
 
 test('hidden costs and sales goals are omitted from the report and export table', async()=>{
