@@ -19,7 +19,7 @@ begin
   select id into strict carton from public.inventory_units where name='QA 328 carton';
   perform public.change_stock_328('resource',input,2,'stock_in',carton,40,'QA receipt','QA-A',current_date+5);
   perform public.change_stock_328('resource',input,1,'stock_in',carton,50,'QA receipt','QA-B',current_date+10);
-  select * into strict row_data from public.inventory_resources where id=input;
+  select * into strict row_data from public.visible_inventory_328() where id=input;
   if row_data.stock_quantity is distinct from 30 or row_data.cost_per_base_unit is distinct from 3 then raise exception 'Weighted cost or unit conversion mismatch'; end if;
   select id into strict lot from public.inventory_lots_328 where item_id=input and lot_code='QA-A';
   perform public.update_inventory_lot_328(lot,'QA-A amended',current_date+6);
@@ -30,8 +30,8 @@ begin
   insert into public.inventory_recipes(name,output_resource_id,output_quantity,active) values ('QA test sauce',output,2,true) returning id into batch;
   insert into public.inventory_recipe_parts(recipe_id,resource_id,base_quantity) values(batch,input,4);
   perform public.produce_inventory_lot_328(batch,2,'QA-SAUCE',current_date+3);
-  if (select stock_quantity from public.inventory_resources where id=input) is distinct from 9 then raise exception 'Recipe did not consume 8'; end if;
-  select * into strict row_data from public.inventory_resources where id=output;
+  if (select stock_quantity from public.visible_inventory_328() where id=input) is distinct from 9 then raise exception 'Recipe did not consume 8'; end if;
+  select * into strict row_data from public.visible_inventory_328() where id=output;
   if row_data.stock_quantity is distinct from 4 or row_data.cost_per_base_unit is distinct from 6 then raise exception 'Recipe output quantity/cost incorrect'; end if;
   if (select remaining from public.inventory_lots_328 where item_id=output and lot_code='QA-SAUCE') is distinct from 4 then raise exception 'Output lot mismatch'; end if;
 end $$;

@@ -398,7 +398,20 @@ def check_role(browser, origin, role, batch=False):
                 sheet = ElementTree.fromstring(book.read('xl/worksheets/sheet1.xml'))
             records = [[''.join(cell.itertext()) for cell in row] for row in sheet.findall('.//{*}row')]
             assert water in records, records
-            print('PASS stock CSV and XLSX values')
+            warning=page.get_by_text('ต้นทุนไม่ครบสำหรับบิลใหม่',exact=False)
+            warning.click()
+            expect(page.get_by_text('QA Water · กรอกต้นทุนต่อขวด',exact=False)).to_be_visible()
+            switch('show_costs', False)
+            expect(warning).to_have_count(0)
+            with page.expect_download() as download:
+                button('ส่งออก CSV').click()
+            with download.value.path().open(encoding='utf-8-sig') as stream:
+                masked = list(csv.reader(stream))
+            assert not any('ต้นทุน' in col for col in masked[0])
+            assert next(row for row in masked if row[0]=='QA Water') == water[:7]+water[8:]
+            switch('show_costs', True)
+            expect(warning).to_be_visible()
+            print('PASS stock CSV and XLSX values, missing cost warnings and hidden CSV')
             return
         if batch=='store':
             button('ตั้งค่าร้าน').click()

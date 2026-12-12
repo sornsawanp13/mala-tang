@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react';
+import {costWarnings} from './costReadiness';
 import {exportFinance} from './financeExport';
 
 const views={table:'ตารางรายการ',cards:'การ์ดสินค้า',category:'แยกตามหมวดหมู่',dashboard:'แดชบอร์ดภาพรวม',compact:'รายการแบบกระชับ',gallery:'แกลเลอรีรูปภาพ',warehouse:'ตารางคลังสินค้า',quick:'ตารางแก้ไขข้อมูลรวดเร็ว',board:'กระดานสถานะสต็อก',split:'หน้าจอแบ่งสองส่วน'};
@@ -25,7 +26,7 @@ async function loadTable(db,table) {
   const size=500;
   const fields=table==='inventory_unit_conversions'?['resource_id','unit_id']:['id'];
   for(let offset=0;;offset+=size){
-    let request=db.from(table).select('*');
+    let request=table==='inventory_resources'?db.rpc('visible_inventory_328'):db.from(table).select('*');
     for(const field of fields)request=request.order(field);
     const page=await check(request.range(offset,offset+size-1));
     rows.push(...page);
@@ -351,6 +352,7 @@ export default function InventoryPanel({db,features,userId,onRecipes,onFinance})
   }
   const today=thaiToday();
   const rows=data?stockRows(data,today,features?.low_stock_alert).map(row=>features?.show_costs?row:{...row,cost:null}):[];
+  const missingCosts=data?costWarnings(rows,data,features):[];
   const visible=rows.filter(row=>(!type||row.type===type)&&[row.name,row.categoryName].some(value=>value.toLowerCase().includes(search.trim().toLowerCase())));
   const selected=rows.find(row=>row.key===activeKey);
   const coming=rows.filter(r=>r.active&&r.expiring&&r.expiring>=today&&Date.parse(r.expiring)-Date.parse(today)<=7*86400000);
@@ -366,9 +368,10 @@ export default function InventoryPanel({db,features,userId,onRecipes,onFinance})
   }
   function exportStock(format){
     const columns=['รายการ','หมวดหมู่','ประเภท','หน่วยหลัก','คงเหลือ','ใช้ได้','แจ้งเตือนเมื่อเหลือ','ต้นทุนต่อหน่วย','ล็อตหมดอายุเร็วสุด','สถานะ'];
-    exportFinance(format,'stock-'+today,columns,visible.map(r=>[
+    const keep=(_,index)=>features?.show_costs||index!==7;
+    exportFinance(format,'stock-'+today,columns.filter(keep),visible.map(r=>[
       r.name,r.categoryName,types[r.type],r.unit,numberOrNull(r.stock),r.available,numberOrNull(r.threshold),numberOrNull(r.cost),r.expiring,statuses[r.status]
-    ])).catch(e=>setStatus(e.message));
+    ].filter(keep))).catch(e=>setStatus(e.message));
   }
 
   const itemDetail=selected?<div className="stock-item-detail">
@@ -398,6 +401,11 @@ export default function InventoryPanel({db,features,userId,onRecipes,onFinance})
         <button type="button" onClick={()=>exportStock('xlsx')}>ส่งออก Excel</button>
         <button type="button" onClick={()=>exportStock('csv')}>ส่งออก CSV</button>
       </div>
+      {missingCosts.length>0&&<details className="finance-warning">
+        <summary>ต้นทุนไม่ครบสำหรับบิลใหม่ · ตรวจสอบ {missingCosts.length} รายการ</summary>
+        <p>หากขายรายการเหล่านี้ ระบบจะเก็บยอดขายและเว้นกำไรของบิลที่ต้นทุนไม่ครบไว้ การแก้ต้นทุนมีผลเฉพาะบิลถัดไป</p>
+        <ul>{missingCosts.map((label,index)=><li key={index}>{label}</li>)}</ul>
+      </details>}
       {coming.length>0&&<p className="finance-warning">ล็อตหมดอายุภายใน 7 วัน {coming.map(r=>r.name+' ('+r.expiring+')').join(', ')}</p>}
       <div className="finance-controls">
         {['ingredient','product','resource'].map((kind,i)=><button key={kind} type="button" onClick={()=>setEditor({kind})}>+ เพิ่ม{['วัตถุดิบหม่าล่า','สินค้าขายเป็นชิ้น','รายการในคลัง'][i]}</button>)}

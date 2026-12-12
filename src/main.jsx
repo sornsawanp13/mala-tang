@@ -2275,7 +2275,7 @@ function OwnerSetupPanel({db,mode}) {
  const [expenseBehavior,setExpenseBehavior]=useState('');
  const [productionLot,setProductionLot]=useState(''),[productionExpiry,setProductionExpiry]=useState('');
  const tables=mode==='catalog'?['product_categories','products']:mode==='expenses'?['expense_categories','shop_expenses']:['inventory_resources','inventory_units','inventory_recipes','inventory_recipe_parts','ingredients','products'];
- async function load(){const results=await Promise.all(tables.map(t=>db.from(t).select('*').limit(1000)));for(const r of results)if(r.error)throw r.error;D(Object.fromEntries(tables.map((t,i)=>[t,results[i].data||[]])));}
+ async function load(){const results=await Promise.all(tables.map(t=>db.from(t).select(t==='inventory_resources'?'id,name,base_unit_id,active,ingredient_id,product_id':'*').limit(1000)));for(const r of results)if(r.error)throw r.error;D(Object.fromEntries(tables.map((t,i)=>[t,results[i].data||[]])));}
  useEffect(()=>{load().catch(e=>M(e.message));},[]);
  async function run(fn){if(busy)return;B(true);M('');try{await fn();await load();M('บันทึกสำเร็จ');}catch(e){M(e.message||String(e));}finally{B(false);}}
  async function check(q){const r=await q;if(r.error)throw r.error;return r.data;}

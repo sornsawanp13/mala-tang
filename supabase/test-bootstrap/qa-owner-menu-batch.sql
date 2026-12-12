@@ -64,8 +64,8 @@ begin
     if found<>enabled then raise exception 'Category RLS %',phase; end if;
     insert into checks values('expenses_enabled',phase,'expense category update');
   end loop;
-  if not exists(select from public.inventory_resources where id=output_id and stock_quantity=4 and cost_per_base_unit=6)
-    or not exists(select from public.inventory_resources where id=input_id and stock_quantity=0)
+  if not exists(select from public.visible_inventory_328() where id=output_id and stock_quantity=4 and cost_per_base_unit=6)
+    or not exists(select from public.visible_inventory_328() where id=input_id and stock_quantity=0)
     then raise exception 'Output cost or stock mismatch'; end if;
   -- Disable each parent independently so another closed menu cannot mask a missing guard.
   for endpoint in select * from (values
