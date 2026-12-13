@@ -1,5 +1,5 @@
 """Run against a local test-order-system build. Intercept all external traffic.
-Browser inputs are synthetic. No real order, location, payment or upload.
+The scan case needs zxing-cpp and Pillow. Browser inputs are synthetic. No real order, location, payment or upload.
 """
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +28,8 @@ class LocalShop:
         self.order = dict(order_id=str(uuid4()), order_number='MT-DEVICE', order_status='accepted',
                           payment_status='pending', payment_method='cash', total_amount=15,
                           fulfillment_type='pickup', waiting_for_acceptance=False)
+        self.ingredient = dict(id=str(uuid4()), name='QA Veg', category='QA', weight_options=[100,200],
+                               price_per_100g=25, is_available=True)
         self.tries = []
         self.uploads = 0
         self.coords = []
@@ -46,7 +48,11 @@ class LocalShop:
         if name == 'read_shop_features':
             data = self.flags
         elif name == 'read_customer_catalog_326':
-            data = dict(self.flags, products=[self.product], weight_prices={})
+            data = dict(self.flags, products=[self.product], weight_prices={self.ingredient['id']:25})
+        elif name == 'ingredients':
+            data = [self.ingredient]
+        elif name == 'soups':
+            data = [dict(id=self.product['id'], name='QA Soup', is_available=True, spice_enabled=False)]
         elif name == 'read_payment_channels':
             data = dict(cash_enabled=True, qr_enabled=True)
         elif name == 'shop_settings':
@@ -143,6 +149,48 @@ def retry(page, shop, button):
     print('PASS merged notes, interrupted reply, reconnect, identical retry, one tracking entry')
 
 
+def scale(page, shop, button):
+    # A scale is separate from the shop software. Feed the simulated net
+    # readings through the same manual weight selector used at the counter.
+    button('แบบน้ำ').click()
+    button('QA Soup').click()
+    for index,(gross,tare) in enumerate([(260,60),(165,65)],1):
+        if index>1:
+            button('+ เพิ่มถ้วยถัดไป').click()
+        page.get_by_label('เลือกน้ำหนัก').first.select_option(str(gross-tare))
+        button('+ เพิ่มใส่ตะกร้า').first.click()
+    # Only the saved bowl has a summary row. The second bowl is still being edited.
+    expect(page.locator('.cart').get_by_text('ถ้วยที่ 1 · 200 กรัม · 50.00 บาท')).to_be_visible()
+    expect(page.get_by_role('heading',name='ถ้วยที่ 2 · เลือกวัตถุดิบ')).to_be_visible()
+    expect(page.locator('.cart .line').filter(has_text='QA Veg').filter(has_text='100 กรัม').filter(has_text='25.00 บาท')).to_be_visible()
+    expect(page.locator('.cart').get_by_text('300 กรัม',exact=True)).to_be_visible()
+    expect(page.locator('.line').filter(has_text='ยอดชำระทั้งหมด').get_by_text('75.00 บาท',exact=True)).to_be_visible()
+    assert not shop.tries
+    print('PASS simulated net weights into manual selector, two bowls 300 g')
+
+
+def read_code(image):
+    from base64 import b64decode
+    from binascii import crc_hqx
+    from io import BytesIO
+    from PIL import Image
+    import zxingcpp
+    png = b64decode(image.get_attribute('src').split(',',1)[1])
+    code = zxingcpp.read_barcode(Image.open(BytesIO(png)).convert('RGB'))
+    assert code is not None
+    data = code.text
+    assert data.endswith('6304' + format(crc_hqx(data[:-4].encode('ascii'),0xffff),'04X'))
+    fields = {}
+    i = 0
+    while i<len(data):
+        length = int(data[i+2:i+4])
+        fields[data[i:i+2]] = data[i+4:i+4+length]
+        i += 4+length
+    assert i==len(data) and fields['53']=='764' and fields['58']=='TH'
+    assert fields['54']=='15.00' and fields['29'].endswith('0066'+'0'*9)
+    print('PASS decoded local QR, synthetic recipient, THB amount and CRC')
+
+
 def slip(page, shop, button):
     mode = shop.flags['slip_mode']
     shop.order.update(payment_method='promptpay',order_status='pending',acceptance_required=False)
@@ -154,6 +202,9 @@ def slip(page, shop, button):
     image = page.get_by_alt_text('PromptPay QR')
     expect(image).to_be_visible()
     assert image.evaluate("img=>img.complete && img.naturalWidth > 0")
+    if shop.scan_only:
+        read_code(image)
+        return
     file = page.locator('input[type=file]')
     skip = page.get_by_role('button',name='ติดตามการตรวจสอบยอดเงิน (ไม่ส่งสลิป)')
     expect(file).to_have_count(int(mode!='none'))
@@ -199,6 +250,7 @@ def reconnect(page, shop, button):
 
 def run(browser,origin,case):
     shop = LocalShop(case if case in ('optional','required') else 'none')
+    shop.scan_only = case=='scan'
     ctx = browser.new_context(service_workers='allow' if case=='reconnect' else 'block', viewport=dict(width=390,height=844),has_touch=True)
     ctx.route('**/*',shop.route)
     try:
@@ -207,7 +259,7 @@ def run(browser,origin,case):
         page.goto(origin)
         def button(name):
             return page.get_by_role('button',name=name,exact=True)
-        {'gps':gps,'reconnect':reconnect,'retry':retry,'none':slip,'optional':slip,'required':slip}[case](page,shop,button)
+        {'gps':gps,'scale':scale,'scan':slip,'reconnect':reconnect,'retry':retry,'none':slip,'optional':slip,'required':slip}[case](page,shop,button)
     finally:
         ctx.close()
 
@@ -218,7 +270,7 @@ if __name__=='__main__':
         Thread(target=server.serve_forever,daemon=True).start()
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or which('chromium'))
-            for case in sys.argv[1:] or ['gps','retry','none','optional','required','reconnect']:
+            for case in sys.argv[1:] or ['gps','retry','none','optional','required','reconnect','scale','scan']:
                 run(browser,f'http://127.0.0.1:{server.server_port}',case)
             browser.close()
         server.shutdown()
