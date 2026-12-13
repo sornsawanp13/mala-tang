@@ -36,8 +36,10 @@ def run(role):
     for spec in TABLES:
         name,col=spec.split()
         allowed=owner or name in PUBLIC or (role!='anon' and name=='admin_users') or name in VISIBLE.get(role,set())
-        if name in {'staff_login_limits','order_request_limits','staff_session_revocations','order_v5_requests'}:
-            allowed=False
+        if name in {'staff_login_limits','order_request_limits','staff_session_revocations','order_v5_requests',
+                    'pos_qr_sales','pos_display_sessions'}:
+            table(name,col,denied)
+            continue
         table(name,col,(lambda s,d:rows(s,d) or denied(s,d)) if allowed and name not in PUBLIC else rows if allowed else empty)
     table('shop_settings','promptpay_id',denied)
     table('shop_settings','promptpay_qr_url',denied)
@@ -88,6 +90,9 @@ def run(role):
                 except (httpx.TransportError,ValueError,TypeError,KeyError):
                     if attempt:return kind,name,0,False
         with httpx.Client(base_url=API,proxy=os.environ.get('HTTPS_PROXY'),headers=headers,timeout=25) as client:
+            if token and os.environ.get('QA_BINDINGS')=='1':
+                from rpc_binding_cases import extend
+                extend(client,checks,role)
             with ThreadPoolExecutor(5) as pool: results=list(pool.map(probe,checks))
         failures=[(k,n,s) for k,n,s,valid in results if not valid]
         print(role,len(results)-len(failures),'of',len(results),{k:sum(i[0]==k for i in results)

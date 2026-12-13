@@ -2,6 +2,23 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [{
+    // Use the standalone owner editor at the existing, owner-only render site.
+    // The original entry module stays unchanged in the repository.
+    name: 'delivery-zone-editor',
+    enforce: 'pre',
+    transform(source, id) {
+      if (!id.replaceAll('\\', '/').endsWith('/src/main.jsx')) return null;
+      const slot = '<DeliveryZonesPanel db={db}/>';
+      if (source.split(slot).length !== 2) {
+        this.error('Expected one delivery zone editor in the shop entry module');
+      }
+      return {
+        code: "import OwnerDeliveryZones from './DeliveryZonesPanel.jsx';\n" +
+          source.replace(slot, '<OwnerDeliveryZones db={db}/>'),
+        map: null
+      };
+    }
+  }, {
     name: 'preview-version',
     generateBundle() {
       const branch = process.env.CF_PAGES_BRANCH;
