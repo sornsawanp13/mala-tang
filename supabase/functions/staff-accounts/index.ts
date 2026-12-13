@@ -15,10 +15,14 @@ Deno.serve(async req=>{
     const admin=createClient(url,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false,autoRefreshToken:false}});
     const {data:{user},error}=await admin.auth.getUser(token);
     if(error||!user)return reply(401,'กรุณาเข้าสู่ระบบใหม่');
-    const {data:account,error:readError}=await admin.from('admin_users').select('role,is_active,deleted_at,must_change_password')
-      .eq('user_id',user.id).maybeSingle();
+    // The caller's RPC also checks session expiry and staff revocations.
+    const caller=createClient(url,Deno.env.get('SUPABASE_ANON_KEY')!,{
+      global:{headers:{Authorization:'Bearer '+token}},
+      auth:{persistSession:false,autoRefreshToken:false}
+    });
+    const {data:account,error:readError}=await caller.rpc('get_my_staff_account');
     if(readError)return reply(503,'ตรวจสอบสิทธิ์ไม่ได้');
-    if(!account?.is_active||account.deleted_at)return reply(403,'ไม่มีสิทธิ์');
+    if(!account?.is_active||account.user_id!==user.id)return reply(403,'ไม่มีสิทธิ์');
     const body=await req.json();
     if(typeof body.password!=='string'||body.password.length<10||new TextEncoder().encode(body.password).length>72)
       return reply(400,'รหัสผ่านต้องมีอย่างน้อย 10 ตัวอักษร และไม่เกิน 72 ไบต์');
