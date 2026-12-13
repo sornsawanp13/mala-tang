@@ -1281,6 +1281,7 @@ function App() {
     const groups = {};
 
     for (const item of ingredients) {
+      if (rates && item.category_id && !salesConfig.categories?.some(c=>c.id===item.category_id)) continue;
       const category = item.category || 'วัตถุดิบ';
 
       if (!groups[category]) {
@@ -1294,7 +1295,7 @@ function App() {
     }
 
     return groups;
-  }, [ingredients,rates]);
+  }, [ingredients,rates,salesConfig?.categories]);
 
   return (
     <>
@@ -2792,6 +2793,7 @@ function DeliveryZonesPanel({db}){
 
 // Only persist edited fields. Compare each previous value in the same UPDATE
 // so that a second owner cannot silently replace a newer value.
+const storeFields='id,shop_name,logo_url,price_per_100g,delivery_fee,require_delivery_proof,chat_after_close_hours,chat_enabled,reviews_enabled,promotions_enabled,promotion_stacking_enabled,opening_hours,store_theme,print_settings';
 async function saveSettings(table,original,values){
   const patch=Object.fromEntries(Object.entries(values).filter(([key,value])=>
     key!=='id' && JSON.stringify(value)!==JSON.stringify(original[key])));
@@ -2802,7 +2804,7 @@ async function saveSettings(table,original,values){
     if(before==null)query=query.is(key,null);
     else query=query.eq(key,typeof before==='object'?JSON.stringify(before):before);
   }
-  const {data,error}=await query.select('*').maybeSingle();
+  const {data,error}=await query.select(table==='shop_settings'?storeFields:'*').maybeSingle();
   if(error)throw error;
   if(!data)throw Error('ค่าร้านเปลี่ยนหรือสิทธิ์ไม่เพียงพอ กรุณาโหลดใหม่');
   window.dispatchEvent(new Event('shop-features-saved'));
@@ -2812,7 +2814,7 @@ async function saveSettings(table,original,values){
 function StoreSettingsPanel({db}){
  const [original,setOriginal]=useState(null);
  const [settings,setSettings]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- useEffect(()=>{let alive=true;db.from('shop_settings').select('*').eq('id',1).maybeSingle().then(({data,error})=>{if(!alive)return;if(error)setMessage('โหลดการตั้งค่าไม่สำเร็จ: '+error.message);else if(!data)setMessage('ยังไม่มีแถวการตั้งค่าร้าน กรุณาเตรียมค่าเริ่มต้นผ่านผู้ดูแลฐานข้อมูล');else {setSettings(data);setOriginal(data);}});return()=>{alive=false;};},[db]);
+ useEffect(()=>{let alive=true;db.from('shop_settings').select(storeFields).eq('id',1).maybeSingle().then(({data,error})=>{if(!alive)return;if(error)setMessage('โหลดการตั้งค่าไม่สำเร็จ: '+error.message);else if(!data)setMessage('ยังไม่มีแถวการตั้งค่าร้าน กรุณาเตรียมค่าเริ่มต้นผ่านผู้ดูแลฐานข้อมูล');else {setSettings(data);setOriginal(data);}});return()=>{alive=false;};},[db]);
  const change=(key,value)=>setSettings(old=>({...old,[key]:value}));
  async function save(event){event.preventDefault();if(busy||!settings)return;setBusy(true);setMessage('');try{
    const theme=typeof settings.store_theme==='string'?JSON.parse(settings.store_theme):settings.store_theme;
