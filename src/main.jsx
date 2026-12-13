@@ -222,7 +222,7 @@ function App() {
     let alive=true;
     async function refresh() {
       const {data}=await db.from('shop_settings')
-        .select('delivery_fee,chat_enabled,reviews_enabled,require_delivery_proof,shop_name,print_settings')
+        .select('delivery_fee,chat_enabled,reviews_enabled,require_delivery_proof,shop_name,print_settings,store_theme')
         .eq('id',1).maybeSingle();
       if(alive&&data)setDeliverySettings({fee:Number(data.delivery_fee)||0,chat:data.chat_enabled===true,
         reviews:data.reviews_enabled===true,proofRequired:data.require_delivery_proof===true,print:data});
@@ -232,6 +232,7 @@ function App() {
     window.addEventListener('focus',refresh);
     return ()=>{alive=false;clearInterval(timer);window.removeEventListener('shop-settings-saved',refresh);window.removeEventListener('focus',refresh);};
   },[]);
+  const shopPhone=publicContactNumber(deliverySettings.print?.store_theme?.contact_phone);
   async function verifyDeliveryCoordinates(latitudeValue,longitudeValue){
     const latitude=Number(latitudeValue),longitude=Number(longitudeValue);
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude < -90||latitude > 90||longitude < -180||longitude > 180)return setNotice('ตรวจสอบละติจูดและลองจิจูดให้ถูกต้อง');
@@ -1324,6 +1325,7 @@ function App() {
 
         <h1>{salesConfig?.theme_title || 'หม่าล่าทั่ง'}</h1>
         {salesConfig?.open&&salesConfig?.close&&<p>เวลาเปิดร้าน {salesConfig.open}–{salesConfig.close} น.</p>}
+        {shopPhone&&<p><a href={'tel:'+shopPhone} style={{color:'inherit'}}>โทรหาร้าน {shopPhone}</a></p>}
         <p>เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ</p>
         <span className="price">
           เลือกกรัมแล้วเพิ่มใส่ตะกร้า
@@ -2793,6 +2795,12 @@ function DeliveryZonesPanel({db}){
 
 // Only persist edited fields. Compare each previous value in the same UPDATE
 // so that a second owner cannot silently replace a newer value.
+// Only the owner's explicitly public contact field can become a dial link.
+function publicContactNumber(value){
+  const phone=typeof value==='string'?value.replace(/[\s()-]/g,''):'';
+  return /^(?:0\d{8,9}|\+[1-9]\d{7,14})$/.test(phone)?phone:'';
+}
+
 const storeFields='id,shop_name,logo_url,price_per_100g,delivery_fee,require_delivery_proof,chat_after_close_hours,chat_enabled,reviews_enabled,promotions_enabled,promotion_stacking_enabled,opening_hours,store_theme,print_settings';
 async function saveSettings(table,original,values){
   const patch=Object.fromEntries(Object.entries(values).filter(([key,value])=>
@@ -2821,6 +2829,8 @@ function StoreSettingsPanel({db}){
    const hours={...settings.opening_hours};
    const print=typeof settings.print_settings==='string'?JSON.parse(settings.print_settings):settings.print_settings;
    if(!theme||typeof theme!=='object'||Array.isArray(theme)||!hours||typeof hours!=='object'||Array.isArray(hours)||!print||typeof print!=='object'||Array.isArray(print))throw new Error('ธีม เวลาเปิด–ปิด และการพิมพ์ต้องเป็น JSON object');
+   if(typeof theme.contact_phone==='string' && theme.contact_phone.trim() && !publicContactNumber(theme.contact_phone))
+     throw new Error('ตรวจสอบเบอร์ติดต่อร้าน ใช้เบอร์ไทย 9–10 หลักหรือรหัสประเทศขึ้นต้นด้วย +');
    if(holidayText!==null)hours.holidays=[...new Set(holidayText.split(/[,\s]+/).filter(Boolean))];
    if(Boolean(hours.open)!==Boolean(hours.close)||(hours.open&&hours.open===hours.close))
      throw new Error('ระบุเวลาเปิดและปิดให้ครบและต่างกัน หรือเว้นว่างทั้งคู่');
@@ -2841,6 +2851,9 @@ function StoreSettingsPanel({db}){
  const [holidayText,setHolidayText]=useState(null);
  return <section className="panel"><h2>ตั้งค่าร้านและการแสดงผล</h2><p>แก้ไขได้เฉพาะค่าร้านที่มีอยู่ในฐานข้อมูล การบันทึกใช้สิทธิ์เจ้าของร้าน</p>{settings&&<form onSubmit={save} className="store-settings-form">
    <label>ชื่อร้าน<input maxLength={120} value={settings.shop_name||''} onChange={e=>change('shop_name',e.target.value)}/></label>
+   <label>เบอร์ติดต่อร้านสำหรับแสดงหน้าร้าน<input type="tel" maxLength={25} value={theme.contact_phone||''}
+     onChange={e=>change('store_theme',{...theme,contact_phone:e.target.value})}/></label>
+   <small>ลูกค้าทุกคนจะเห็นเบอร์นี้ เว้นว่างเพื่อซ่อน</small>
    <label>URL โลโก้ (HTTPS)<input type="url" value={settings.logo_url||''} onChange={e=>change('logo_url',e.target.value)}/></label>
    <label>ราคาปกติหม่าล่าต่อขีด (100 กรัม)<input type="number" min="0.01" step="0.01" value={settings.price_per_100g} onChange={e=>change('price_per_100g',e.target.value)}/></label>
    <label>ค่าจัดส่งมาตรฐาน<input type="number" min="0" step="0.01" value={settings.delivery_fee} onChange={e=>change('delivery_fee',e.target.value)}/></label>

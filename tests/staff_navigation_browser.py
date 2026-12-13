@@ -419,6 +419,11 @@ def check_role(browser, origin, role, batch=False):
             form.get_by_label('ชื่อร้าน',exact=True).fill('QA ซุปซุป หม่าล่า')
             form.get_by_label('เปิด',exact=True).fill('16:00')
             form.get_by_label('ปิด',exact=True).fill('22:00')
+            phone=form.get_by_label('เบอร์ติดต่อร้าน',exact=False)
+            phone.fill('bad-number')
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(page.get_by_text('ตรวจสอบเบอร์ติดต่อร้าน',exact=False)).to_be_visible()
+            phone.fill('000-000-0000')
             holiday=form.get_by_label('วันหยุด ค.ศ.',exact=False)
             holiday.fill('2026-02-30')
             button('บันทึกการตั้งค่าร้าน').click()
@@ -434,6 +439,13 @@ def check_role(browser, origin, role, batch=False):
             expect(page.get_by_text('เวลาเปิดร้าน 16:00–22:00 น.')).to_be_visible()
             assert shop['opening_hours']['holidays']==['2026-12-31','2027-01-01']
             assert shop['store_theme']['color']=='#690029'
+            dial=page.get_by_role('link',name='โทรหาร้าน 0000000000')
+            expect(dial).to_have_attribute('href','tel:0000000000')
+            phone.fill('')
+            button('บันทึกการตั้งค่าร้าน').click()
+            expect(dial).to_have_count(0)
+            assert shop['store_theme']['color']=='#690029'
+            print('PASS public contact validation, phone link and removal')
             button('หน้าร้าน').click()
             button('เพิ่มจำนวน QA Water').click()
             submit=button('ยืนยันสั่งอาหาร')
