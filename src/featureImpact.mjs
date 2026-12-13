@@ -24,3 +24,22 @@ export function featureImpact(original, draft, labels) {
   if (original.qr_enabled && !draft.qr_enabled && draft.slip_mode !== 'none') messages.push('ร้านจะเก็บค่าการแนบสลิปไว้สำหรับเมื่อเปิด PromptPay อีกครั้ง');
   return messages;
 }
+
+// read_payment_channels returns effective booleans only. While the saved QR
+// switch is off, only the server can validate a simultaneous change.
+export function paymentReadiness(original, draft, channels) {
+  const available = {message: '', blocked: false};
+  if (!draft || !(draft.online_enabled || draft.pos_enabled)) return available;
+  if (!draft.qr_enabled) return draft.cash_enabled ? available :
+    {message: 'ต้องเปิดช่องทางชำระเงินอย่างน้อยหนึ่งช่องทาง', blocked: true};
+  if (!original?.qr_enabled || !channels) return available;
+  const missing = [];
+  if (draft.pos_enabled && channels.pos_qr_enabled === false) missing.push('POS');
+  if (draft.online_enabled && channels.qr_enabled === false) missing.push('ออนไลน์');
+  if (!missing.length) return available;
+  return {
+    message: 'QR สำหรับ ' + missing.join(' และ ') +
+      ' ยังรับเงินไม่ได้ กรุณาตั้งค่าหมายเลขพร้อมเพย์ในเมนูตั้งค่าการชำระเงิน แล้วโหลดค่าจากร้านอีกครั้งก่อนปิดเงินสด',
+    blocked: !draft.cash_enabled
+  };
+}
