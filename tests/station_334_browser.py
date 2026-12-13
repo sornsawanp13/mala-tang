@@ -217,6 +217,11 @@ def terminal(page,shop):
     expect(display.get_by_text('รับ 20.00 บาท · ทอน 5.00 บาท')).to_be_visible()
     button(page,'พิมพ์ใบเสร็จ').click()
     button(page,'พิมพ์ใบสั่งอาหาร').click()
+    button(page,'พิมพ์ใบสั่งอาหาร').click()
+    assert page.evaluate('window.jobs.length')==2
+    # A deliberate later reprint must still be available.
+    page.wait_for_timeout(3100)
+    button(page,'พิมพ์ใบเสร็จ').click()
     page.wait_for_function('window.jobs.length===3')
     jobs=page.evaluate('window.jobs')
     assert len(shop.receipts)==1 and all('QA-CASH' in t for t in jobs)
@@ -227,8 +232,8 @@ def terminal(page,shop):
     for doc in jobs:
         if 'ใบเสร็จรับเงิน' in doc and 'เงินสด' in doc:
             first_receipt.add(doc.split('ใบเสร็จรับเงิน')[1].strip().splitlines()[0])
-    assert first_receipt=={'QA-CASH'} and len(every_job)==3 and 'ใบสั่งอาหาร' in jobs[-1]
-    print('PASS register, second screen, one cash bill, three print jobs. Drawer model per-job=3 deduplicated=1')
+    assert first_receipt=={'QA-CASH'} and len(every_job)==3 and 'ใบสั่งอาหาร' in jobs[1] and jobs[0]==jobs[2]
+    print('PASS register, second screen, one cash bill, two repeats blocked, three intended jobs. Drawer model per-job=3 deduplicated=1')
 
 
 def phone(page,shop,case):

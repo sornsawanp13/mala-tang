@@ -8,9 +8,22 @@ export function printOptions(settings = {}, kitchen = false) {
   };
 }
 
+// Suppress accidental repeated clicks in this tab, never a different ticket.
+// Driver pulses must be disabled separately. A browser cannot inspect them.
+const recentJobs = new Map();
+const repeatDelay = 3000;
+
 export function printOrderDocument(r, kitchen, {width='80',shop='MALA TANG',footer='ขอบคุณที่ใช้บริการ',onError}) {
  const o=r.orders;
  if(!o){onError('ไม่พบรายละเอียดออเดอร์');return;}
+ const id=r.order_id || o.id;
+ const key=id && (kitchen?'kitchen:':'receipt:')+id;
+ const now=performance.now();
+ for(const [job,until] of recentJobs) if(until<=now)recentJobs.delete(job);
+ if(key && recentJobs.has(key)){
+   onError('เพิ่งส่งงานพิมพ์นี้ หากต้องการพิมพ์ซ้ำกรุณารอ 3 วินาที');
+   return;
+ }
  const win=window.open('','_blank','width=500,height=700');
  if(!win){onError('กรุณาอนุญาตหน้าต่างพิมพ์');return;}
  const d=win.document;d.title=kitchen?'ใบสั่งอาหาร':'ใบเสร็จ';
@@ -40,5 +53,13 @@ export function printOrderDocument(r, kitchen, {width='80',shop='MALA TANG',foot
   if(r.method==='cash'&&!r.online){line('รับ '+money(r.received));line('ทอน '+money(r.change_amount));}
   line(footer);
  }
- win.focus();win.print();
+ if(key)recentJobs.set(key,Infinity);
+ try {
+   win.focus();
+   win.print();
+   if(key)recentJobs.set(key,performance.now()+repeatDelay);
+ } catch {
+   if(key)recentJobs.delete(key);
+   onError('ส่งงานพิมพ์ไม่สำเร็จ กรุณาตรวจเครื่องพิมพ์ก่อนลองอีกครั้ง');
+ }
 }

@@ -60,3 +60,43 @@ test('kitchen reprint keeps custom sauce quantities with their bowl and legacy c
     assert.equal(ticket[index+1],part);
   }
 });
+
+test('guard repeated jobs by order and document, release on errors and allow later copies',()=>{
+  const original=globalThis.window;
+  const clock=globalThis.performance;
+  let now=0, jobs=0, blocked=true, broken=false;
+  const errors=[];
+  globalThis.performance={now:()=>now};
+  globalThis.window={open:()=>blocked?null:{
+    document:{createElement:()=>({}),head:{append(){}},body:{append(){}}},
+    focus(){},print(){if(broken)throw Error('driver');jobs++;}
+  }};
+  function send(id,kitchen=false,viaOrder=false){
+    const receipt=viaOrder?{orders:{id}}:{orders:{},order_id:id};
+    printOrderDocument(receipt,kitchen,{onError:msg=>errors.push(msg)});
+  }
+  try {
+    send('A');
+    blocked=false;
+    broken=true;
+    send('A');
+    broken=false;
+    send('A');
+    send('A',false,true);
+    send('A',true,true);
+    send('A',true);
+    send('B');
+    now=2999;
+    send('A');
+    assert.equal(jobs,3);
+    assert.equal(errors.length,5);
+    assert.equal(errors.filter(e=>e.includes('3 วินาที')).length,3);
+    now=3000;
+    send('A');
+    assert.equal(jobs,4);
+  } finally {
+    globalThis.performance=clock;
+    if(original===undefined)delete globalThis.window;
+    else globalThis.window=original;
+  }
+});
