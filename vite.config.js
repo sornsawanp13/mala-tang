@@ -4,7 +4,7 @@ export default defineConfig({
   plugins: [{
     // Use the standalone owner editor at the existing, owner-only render site.
     // The original entry module stays unchanged in the repository.
-    name: 'delivery-zone-editor',
+    name: 'shop-entry-bindings',
     enforce: 'pre',
     transform(source, id) {
       if (!id.replaceAll('\\', '/').endsWith('/src/main.jsx')) return null;
@@ -12,9 +12,27 @@ export default defineConfig({
       if (source.split(slot).length !== 2) {
         this.error('Expected one delivery zone editor in the shop entry module');
       }
+      // Clear the previous selection before reopening the native file picker.
+      // The upload handler also checks MIME and size immediately before sending.
+      const picker = 'onClick={()=>slipInput.current?.click()}';
+      const selectFile = "const file=e.target.files?.[0];if(file)setSlip(file);e.target.value='';";
+      if ([picker,selectFile].some(pattern => source.split(pattern).length !== 2)) {
+        this.error('Expected one customer receipt upload control');
+      }
+      const selection = `const file=e.target.files?.[0];
+        e.target.value='';
+        if (!file) { setSlip(null); return; }
+        if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size>5242880) {
+          setSlip(null);
+          setNotice('กรุณาเลือกรูป JPG PNG หรือ WEBP ไม่เกิน 5 MB');
+          return;
+        }
+        setSlip(file);`;
       return {
         code: "import OwnerDeliveryZones from './DeliveryZonesPanel.jsx';\n" +
-          source.replace(slot, '<OwnerDeliveryZones db={db}/>'),
+          source.replace(picker,'onClick={()=>{setSlip(null);slipInput.current?.click()}}')
+            .replace(selectFile,selection)
+            .replace(slot, '<OwnerDeliveryZones db={db}/>'),
         map: null
       };
     }
