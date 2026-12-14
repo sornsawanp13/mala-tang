@@ -1,3 +1,4 @@
+import {cartProblems,channelProblems,deliveryProblems} from './checkoutValidation.mjs';
 import ShopFeatures,{useShopFeatures} from './ShopFeatures';
 import {promotionInput, promotionInstant} from './promotionTime';
 import {printOptions, printOrderDocument} from './orderPrint';
@@ -147,8 +148,8 @@ function App() {
   const [productNotes,setProductNotes]=useState({});
   const [promotionCode,setPromotionCode]=useState('');
   useEffect(()=>{if(features&&(!features.coupons_enabled||!features.promotions_enabled))setPromotionCode('');},[features?.coupons_enabled,features?.promotions_enabled]);
-  const [promotionQuote,setPromotionQuote]=useState(null);
-  const [promotionBusy,setPromotionBusy]=useState(false);
+  const [quoteResult,setQuoteResult]=useState(null);
+  const [checkoutError,setCheckoutError]=useState('');
   useEffect(()=>{
     if(!db)return;
     let active=true;
@@ -734,7 +735,8 @@ function App() {
     const parts=c.ingredients||[], total=parts.reduce((n,p)=>n+Number(p.spoons),0);
     return parts.length>0 && parts.length<=Number(sauceSettings.max_ingredient_types) && total>=Number(sauceSettings.min_spoons) && total<=Number(sauceSettings.cup_capacity) && parts.every(p=>availableSauceIngredients.some(x=>String(x.id)===String(p.ingredient_id)&&Number(p.spoons)>0&&Number(p.spoons)<=Number(x.max_spoons)));
   }
-  const invalidSauces=[...bowls.flatMap(b=>b.payload.sauces),...sauceCups].some(c=>!validCup(c)) || cupOffset+sauceCups.length>maxCups;
+  const badCup=[...bowls.flatMap(b=>b.payload.sauces),...sauceCups].findIndex(c=>!validCup(c));
+  const invalidSauces=badCup>=0 || cupOffset+sauceCups.length>maxCups;
   function updateCup(key,patch){setSauceCups(old=>old.map(c=>c.key===key?{...c,...patch}:c));}
   function changeSpoons(c,item,delta){
     const parts=c.ingredients||[], count=Number(parts.find(p=>String(p.ingredient_id)===String(item.id))?.spoons||0), next=count+delta;
@@ -744,35 +746,44 @@ function App() {
   const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?(customerDetails.latitude!=null?deliveryQuote.fee:deliverySettings.fee):0);
   const promotionBaseSubtotal = savedPrice + totalPrice + sauceTotal + productTotal;
   const quoteDeliveryFee = fulfillment==='delivery' && customerDetails.latitude!=null && deliveryQuote.serviceable ? deliveryQuote.fee : 0;
+  // A disabled promotion feature must not delay a normal order. Key quotes to
+  // their actual inputs, including during debounce, so old responses cannot win.
+  const quoteEnabled=Boolean(db && features?.online_enabled && features.promotions_enabled && (hasBowls || hasProducts));
+  const coupon=features?.coupons_enabled && features.promotions_enabled ? promotionCode.trim() : '';
+  const quotePhone=contactValue(rule,customerDetails,'phone')||null;
+  const quoteWeight=savedWeight+totalWeight;
+  const quoteRequest=useMemo(()=>quoteEnabled ? {
+    p_code:coupon||null, p_channel:'online', p_subtotal:promotionBaseSubtotal,
+    p_weight_grams:quoteWeight, p_delivery_fee:quoteDeliveryFee, p_customer_phone:quotePhone,
+    p_products:productCart.map(({product,quantity})=>({product_id:product.id,quantity}))
+  } : null,[quoteEnabled,coupon,promotionBaseSubtotal,quoteWeight,quoteDeliveryFee,quotePhone,productCart]);
+  const promotionBusy=!!quoteRequest && quoteResult?.request!==quoteRequest;
+  const promotionQuote=quoteRequest && !promotionBusy ? quoteResult.data : null;
   useEffect(()=>{
-    if(!db)return;
-    let alive=true;
+    if(!quoteRequest){setQuoteResult(null);return;}
+    let active=true;
+    const controller=new AbortController();
     const timer=setTimeout(async()=>{
-      setPromotionBusy(true);
+      const timeout=setTimeout(()=>controller.abort(),10000);
       try{
-        const {data,error}=await db.rpc('quote_promotion_cart_329',{
-          p_code:promotionCode.trim()||null,
-          p_channel:'online',
-          p_subtotal:promotionBaseSubtotal,
-          p_weight_grams:savedWeight+totalWeight,
-          p_delivery_fee:quoteDeliveryFee,
-          p_customer_phone:contactValue(rule,customerDetails,'phone')||null,
-          p_products:productLines.map(({product,quantity})=>({product_id:product.id,quantity}))
-        });
-        if(error)throw error;
-        if(alive)setPromotionQuote(data);
-      }catch(error){if(alive)setPromotionQuote({valid:false,message:error.message||'ตรวจสอบโปรโมชั่นไม่สำเร็จ'});}
-      finally{if(alive)setPromotionBusy(false);}
+        const {data,error}=await db.rpc('quote_promotion_cart_329',quoteRequest).abortSignal(controller.signal);
+        if(error || !data)throw Error();
+        if(active)setQuoteResult({request:quoteRequest,data});
+      }catch{
+        if(active)setQuoteResult({request:quoteRequest,data:{valid:false,message:'ตรวจสอบส่วนลดไม่ได้ กรุณาลองใหม่หรือลบรหัสคูปอง'}});
+      }finally{clearTimeout(timeout);}
     },250);
-    return()=>{alive=false;clearTimeout(timer);};
-  },[promotionCode,promotionBaseSubtotal,savedWeight,totalWeight,quoteDeliveryFee,rule?.phone_mode,customerDetails.phone,productCart,salesConfig]);
+    return()=>{active=false;clearTimeout(timer);controller.abort();};
+    // Recheck time-limited offers when the catalog refreshes without resetting
+    // the button for an unchanged cart. The server always validates on submit.
+  },[quoteRequest,salesConfig]);
   const shownTotal = promotionQuote?.valid===true && Number.isFinite(Number(promotionQuote.net_amount)) ? Number(promotionQuote.net_amount) : grandTotal;
   const unavailableLine = (rates && (cart.some(item=>rates[item.ingredientId]==null) ||
     bowls.some(b=>b.payload.items.some(item=>rates[item.ingredient_id]==null)))) ||
     productLines.some(line=>!catalog.some(product=>product.id===line.product.id && !product.sold_out));
-  const invalidCart = unavailableLine || (!hasBowls && !hasProducts) || !formatAllowed ||
-    (hasBowls && (invalidSpice || invalidSauces)) || cart.length > 40 ||
-    (cart.length > 0 && method === 'soup' && !soup) || (!cart.length && sauceCups.length > 0);
+  const cartIssues=cartProblems({unavailableLine,hasBowls,hasProducts,formatAllowed,menuReady,
+    invalidSpice,invalidSauces,missingSoup:cart.length>0 && method==='soup' && !soup,
+    lineCount:cart.length,sauceCount:sauceCups.length,maxCups,badCup});
   function currentBowl() {
     return { cooking_method: method, ...(method === 'soup' ? {soup_name:soup} : {}), spice_level:effectiveSpice,
       items:cart.map(i=>({ingredient_id:i.ingredientId,weight_grams:i.grams})),
@@ -954,18 +965,26 @@ function App() {
     setCart([]);
   }
 
-  const channelAllowed=features?.online_enabled && salesConfig?.within_hours!==false && !(fulfillment==='delivery'&&paymentMethod==='cash') && (fulfillment==='delivery'?features.delivery_enabled:features[pickupService]) && (paymentMethod!=='cod'||features.cod_enabled) && paymentChannels && (paymentMethod==='cash' || (paymentMethod==='cod'&&codType==='cash') ? paymentChannels.cash_enabled : paymentChannels.qr_enabled);
+  const channelIssues=channelProblems({features,salesConfig,catalogError,fulfillment,pickupService,
+    paymentMethod,codType,paymentChannels});
+  // contactError uses the selected pickup rule. Delivery always requires both fields.
+  const contactIssue=contactError(rule,customerDetails);
+  const checkoutIssues=submitting ? ['กำลังส่งออเดอร์ กรุณารอผลก่อนสั่งอีกครั้ง']
+    : payment ? ['กรุณาดำเนินการชำระเงินออเดอร์เดิมให้เสร็จก่อนสั่งใหม่']
+    : pending ? ['ยังไม่ทราบผลออเดอร์เดิม กด “ส่งคำขอเดิมอีกครั้ง” ด้านบนเพื่อป้องกันบิลซ้ำ']
+    : !db ? ['ยังเชื่อมต่อระบบสั่งอาหารไม่ได้ กรุณาติดต่อร้าน']
+    : !features?.online_enabled || !salesConfig ? channelIssues
+    : [
+      ...channelIssues,...cartIssues,
+      ...(contactIssue ? [contactIssue] : []),
+      ...(fulfillment==='delivery' ? deliveryProblems(customerDetails,gpsBusy,deliveryQuote.serviceable) : []),
+      ...(promotionBusy ? ['กำลังตรวจสอบสิทธิ์และยอดส่วนลด กรุณารอสักครู่']
+        : coupon && promotionQuote?.valid!==true ? ['ใช้คูปองไม่ได้ กรุณาตรวจสอบหรือลบรหัสคูปอง'] : [])
+    ];
   async function submitOrder() {
-    if(!pending && !channelAllowed)return setNotice('ช่องทางชำระเงินนี้ยังไม่เปิดให้บริการ');
     if (!db || submitLock.current) return;
-    if (!pending && invalidCart) return;
-    if(!pending && contactError(rule,customerDetails))return setNotice(contactError(rule,customerDetails));
-    if(!pending&&fulfillment==='delivery'){
-      if(customerDetails.name.trim().length<2)return setNotice('กรุณากรอกชื่อผู้สั่งอย่างน้อย 2 ตัวอักษร');
-      if(!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||customerDetails.phone.replace(/\D/g,'').length<8||customerDetails.phone.replace(/\D/g,'').length>15)return setNotice('กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง');
-      if(!customerDetails.address.trim())return setNotice('กรุณาระบุที่อยู่จัดส่ง');
-      if(customerDetails.latitude==null||customerDetails.longitude==null)return setNotice('กรุณาระบุตำแหน่ง GPS ก่อนสั่งจัดส่ง');
-    }
+    if (!pending && checkoutIssues.length) return setNotice(checkoutIssues[0]);
+    setCheckoutError('');
     submitLock.current=true; setSubmitting(true);
     try {
       const payload = pending || {
@@ -983,7 +1002,7 @@ function App() {
           delivery_longitude:customerDetails.longitude
         }:{}),
         ...(paymentMethod==='cod'?{cod_payment_type:codType}:{}),
-        ...(promotionCode.trim()?{promotion_code:promotionCode.trim()}:{}),
+        ...(coupon?{promotion_code:coupon}:{}),
         bowls:[...bowls.map(b=>b.payload),...(cart.length?[currentBowl()]:[])],
         ...(hasProducts ? {products:productLines.map(({product,quantity,note})=>({product_id:product.id,quantity,note:features?.food_notes?note.trim():''}))} : {})
       };
@@ -992,7 +1011,9 @@ function App() {
       if (!error && data?.rejected) {
         sessionStorage.removeItem('mala-v5-pending');
         setPending(null);
-        return setNotice(data.message);
+        const message=data.message||'ร้านยังไม่รับออเดอร์นี้ กรุณาตรวจรายการแล้วลองใหม่';
+        setCheckoutError(message);
+        return setNotice(message);
       }
       if (!error && data?.success) {setProductCart([]);setProductNotes({});}
       if(error || !data?.success) throw new Error('ยังไม่ได้รับการยืนยัน กรุณาลองส่งคำขอเดิมอีกครั้ง');
@@ -1013,7 +1034,11 @@ function App() {
         return;
       }
       setNotice('รับออเดอร์ '+data.order_number+' ยอดชำระทั้งหมด '+money(data.total_amount)+' บาท '+(data.payment_method==='cod'?'ชำระเงินปลายทางเมื่อได้รับอาหาร':'กรุณาชำระเงินสดที่ร้าน'));
-    } catch(e) { setNotice(e.message); }
+    } catch(e) {
+      const message=e.message==='ยังไม่ได้รับการยืนยัน กรุณาลองส่งคำขอเดิมอีกครั้ง'
+        ? e.message : 'ส่งออเดอร์ไม่ได้ กรุณาตรวจการเชื่อมต่อและสิทธิ์จัดเก็บข้อมูลของเบราว์เซอร์';
+      setCheckoutError(message);setNotice(message);
+    }
     finally { submitLock.current=false; setSubmitting(false); }
   }
 
@@ -1712,7 +1737,8 @@ function App() {
                {paymentMethod==='cod'&&features?.cod_enabled&&<div className="choices">{[['cash','ชำระเงินสดปลายทาง'],['promptpay','ชำระผ่าน QR Code ปลายทาง']].map(([v,l])=><button key={v} disabled={v==='cash'?!paymentChannels?.cash_enabled:!paymentChannels?.qr_enabled} className={codType===v?'active':''} onClick={()=>setCodType(v)}>{l}</button>)}</div>}
               <button
                 className="primary"
-                disabled={!!contactError(rule,customerDetails)||!channelAllowed||invalidCart||submitting||!!pending||promotionBusy||(promotionCode.trim()&&promotionQuote?.valid!==true)||(fulfillment==='delivery'&&(customerDetails.name.trim().length<2||!/^\+?[0-9\s().-]{8,30}$/.test(customerDetails.phone.trim())||customerDetails.phone.replace(/\D/g,'').length<8||customerDetails.phone.replace(/\D/g,'').length>15||!customerDetails.address.trim()||customerDetails.latitude==null||!deliveryQuote.serviceable))}
+                disabled={checkoutIssues.length>0}
+                aria-describedby="checkout-status"
                 onClick={submitOrder}
               >
                 {submitting
@@ -1720,9 +1746,12 @@ function App() {
                   : 'ยืนยันสั่งอาหาร'}
               </button>
 
-              <p className="sub">
-                โปรดตรวจสอบยอดที่ร้านยืนยันก่อนชำระเงิน
-              </p>
+              <div id="checkout-status" role="status" aria-live="polite" aria-atomic="true">
+                {checkoutIssues.length>0
+                  ? <ul className="checkout-issues">{checkoutIssues.map(issue=><li key={issue}>{issue}</li>)}</ul>
+                  : checkoutError ? <p className="checkout-issues">{checkoutError}</p>
+                  : <p className="sub">โปรดตรวจสอบยอดที่ร้านยืนยันก่อนชำระเงิน</p>}
+              </div>
             </section>
             </fieldset>
             {payment && <section className="panel" ref={paymentPanel} style={{scrollMarginTop:24,background:'#ffffff',border:'1px solid #dddddd',borderRadius:16,padding:18,color:'#222'}}>

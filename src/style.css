@@ -139,3 +139,16 @@
 @media(max-width:540px){.delivery-coordinate-fields{grid-template-columns:1fr}}
 
 [hidden] { display: none !important; }
+
+.cart .checkout-issues {
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  background: #fff4ed;
+  border-left: 3px solid #a80e1b;
+  border-radius: 6px;
+  color: #84211c;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cart ul.checkout-issues { list-style: none; }
+.cart .checkout-issues li + li { margin-top: 4px; }
