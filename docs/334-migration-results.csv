@@ -78,3 +78,4 @@
 77,ledger,20261213041921,lock_internal_shop_tables,PASS
 78,ledger,20261213045611,isolate_guarded_shop_rpcs,PASS
 79,ledger,20261213050109,validate_recipe_before_lot,PASS
+80,ledger,20261214020705,merchant_qr_profiles,PASS

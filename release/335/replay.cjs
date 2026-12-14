@@ -17,7 +17,7 @@ const changes = read(__dirname+'/migrations.csv').split('\n').slice(1).map(line=
   return {version,name,sql}
 })
 const versions=changes.map(c=>c.version)
-assert.equal(versions.length,77)
+assert.equal(versions.length,78)
 assert.deepEqual(versions,[...new Set(versions)].sort())
 
 const prerequisites = read(__dirname+'/prerequisites.csv').split('\n').slice(1).map(line=>{
@@ -78,7 +78,7 @@ async function apply(pg) {
   }
 }
 const catalog=read(__dirname+'/catalog.sql')
-const expected=[{"kind":"columns","n":508,"fingerprint":"161d760f64776653a3744fbc1e8411f0"},{"kind":"execute","n":273,"fingerprint":"8aa19a489b07fc667c3972156df6ffcd"},{"kind":"functions","n":273,"fingerprint":"feaab3a52f42e94f588c3a2c058fe094"},{"kind":"policies","n":131,"fingerprint":"279167d26a47e4829bd4961c58a6f155"},{"kind":"triggers","n":50,"fingerprint":"ba6ebba55584232beadd7be96c4e171e"}]
+const expected=[{"kind":"columns","n":511,"fingerprint":"dadf4c873ee61caed0f0023c0aa48760"},{"kind":"execute","n":277,"fingerprint":"059399fe655c1144bcbfab7b63728c3d"},{"kind":"functions","n":277,"fingerprint":"6ca63d8532e4e1613d4565950abfd8e7"},{"kind":"policies","n":131,"fingerprint":"279167d26a47e4829bd4961c58a6f155"},{"kind":"triggers","n":51,"fingerprint":"e9a0b1d5103571a98cc03164c9b72f17"}]
 async function state(pg) {
   const contents = []
   for(const query of [
@@ -131,7 +131,7 @@ async function main(){
   const after=await state(pg)
   console.log(after[0],after[1])
   assert.deepEqual(after.slice(2,6),before.slice(2,6))
-  assert.deepEqual(after[0],[{tables:54,rls:54,policies:115,storage_policies:16,functions:174,internal:96,triggers:50,columns:508}])
+  assert.deepEqual(after[0],[{tables:54,rls:54,policies:115,storage_policies:16,functions:174,internal:100,triggers:51,columns:511}])
   stage='upgraded dump'
   const upgraded=await dump(pg)
   await pg.close()
@@ -141,6 +141,6 @@ async function main(){
   await restore(initial,before)
   stage='compare test reference'
   assert.deepEqual(after[1],expected)
-  console.log('PASS 77 ledger entries + 2 prerequisites, synthetic bills, inventory, definitions, recovery')
+  console.log('PASS 78 ledger entries + 2 prerequisites, synthetic bills, inventory, definitions, recovery')
 }
 main().catch(e=>{console.error('STOP',stage,e.code,e.message.slice(0,450),e.hint,e.position,e.where?.slice(0,220));process.exitCode=1})
