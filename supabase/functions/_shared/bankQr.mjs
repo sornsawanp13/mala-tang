@@ -6,12 +6,16 @@ export const bankQrEnabled = false
 const validId = value => typeof value==='string' && value.length>0 &&
   value.length<=160 && value.trim()===value && !/[\u0000-\u001f\u007f]/u.test(value)
 
+// Match the database uniqueness key and provider length. A missing or
+// indeterminate verification flag must never allow a lookup or settlement.
+const validProvider = value => validId(value) && value.length<=60
+
 export function matchSettlement(order, transaction) {
-  if(!order || !transaction || order.mode!=='api' || order.cancelled ||
+  if(!order || !transaction || order.mode!=='api' || order.cancelled!==false ||
      !['pending','reviewing'].includes(order.status) || transaction.status!=='settled' ||
      !Number.isSafeInteger(order.netSatang) || order.netSatang<=0 ||
      transaction.amountSatang!==order.netSatang || transaction.currency!=='THB' ||
-     !validId(order.id) || !validId(order.merchantId) || !validId(order.provider) ||
+     !validId(order.id) || !validId(order.merchantId) || !validProvider(order.provider) ||
      transaction.merchantId!==order.merchantId || transaction.provider!==order.provider ||
      transaction.orderRef!==order.id || !validId(transaction.reference)) return null
   return {orderId:order.id, provider:order.provider, merchantId:order.merchantId,
@@ -23,16 +27,16 @@ export function matchSettlement(order, transaction) {
 // The adapter must verify the raw notification and independently query the bank.
 // Transport failures propagate: the future endpoint must handle safe retries.
 export async function verifyBankPayment(rawNotification, adapter, readPaymentSnapshot) {
-  if(!validId(adapter?.provider) || typeof adapter.verifySignedNotification!=='function' ||
+  if(!validProvider(adapter?.provider) || typeof adapter.verifySignedNotification!=='function' ||
      typeof adapter.lookupSettlement!=='function' || typeof readPaymentSnapshot!=='function')
     return {status:'unverified'}
   const notice=await adapter.verifySignedNotification(rawNotification)
-  if(!validId(notice?.reference)) return {status:'unverified'}
+  if(notice?.verified!==true || !validId(notice.reference)) return {status:'unverified'}
   const payment=await adapter.lookupSettlement(notice.reference)
   if(!validId(payment?.orderRef) || payment.reference!==notice.reference ||
       payment.provider!==adapter.provider) return {status:'unverified'}
   const order=await readPaymentSnapshot(payment.orderRef)
-  const verified=order?.cancelled===false ? matchSettlement(order,payment) : null
+  const verified=matchSettlement(order,payment)
   return verified ? {status:'verified', settlement:verified} : {status:'mismatch'}
 }
 

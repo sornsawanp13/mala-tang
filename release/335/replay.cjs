@@ -17,7 +17,7 @@ const changes = read(__dirname+'/migrations.csv').split('\n').slice(1).map(line=
   return {version,name,sql}
 })
 const versions=changes.map(c=>c.version)
-assert.equal(versions.length,78)
+assert.equal(versions.length,79)
 assert.deepEqual(versions,[...new Set(versions)].sort())
 
 const prerequisites = read(__dirname+'/prerequisites.csv').split('\n').slice(1).map(line=>{
@@ -68,6 +68,28 @@ async function apply(pg) {
       await pg.exec('begin;'+step.sql+'\ncommit;')
       console.log('PREREQ',stage)
     }
+    if(version==='20261214024435'){
+      stage='pickup rollback with pending order'
+      await pg.exec(`begin;
+        update public.payment_configuration set qr_enabled=true,qr_profiles='{"accounts":[{"label":"QA","bank":"","code":"","target":"0000000000"}],"primary":"dynamic","fallback":"none","dynamicEnabled":true,"staticEnabled":false,"apiEnabled":false,"dynamicIndex":0,"staticIndex":0}' where id=1;
+        insert into public.orders(order_number,payment_method,total_amount)
+          values('QA-REPLAY-PENDING','promptpay',12);
+        savepoint before_pickup;`)
+      const readBill=async()=> (await pg.query("select payment_status,promptpay_snapshot,total_amount from public.orders where order_number='QA-REPLAY-PENDING'")).rows
+      const pending=await readBill()
+      assert.equal(pending.length,1)
+      assert.equal(pending[0].payment_status,'pending')
+      assert.equal(pending[0].promptpay_snapshot,'0000000000')
+      const previous=(await pg.query(catalog)).rows
+      await pg.exec(sql)
+      assert.deepEqual((await pg.query(catalog)).rows,expected)
+      await assert.rejects(pg.exec("select 1/0"),{code:'22012'})
+      await pg.exec('rollback to savepoint before_pickup')
+      assert.deepEqual(await readBill(),pending)
+      assert.deepEqual((await pg.query(catalog)).rows,previous)
+      await pg.exec('rollback')
+      console.log('PASS reverted pickup migration without changing pending QR bill')
+    }
     stage=version+' '+name
     await pg.exec('begin')
     try{
@@ -78,7 +100,7 @@ async function apply(pg) {
   }
 }
 const catalog=read(__dirname+'/catalog.sql')
-const expected=[{"kind":"columns","n":511,"fingerprint":"dadf4c873ee61caed0f0023c0aa48760"},{"kind":"execute","n":277,"fingerprint":"059399fe655c1144bcbfab7b63728c3d"},{"kind":"functions","n":277,"fingerprint":"6ca63d8532e4e1613d4565950abfd8e7"},{"kind":"policies","n":131,"fingerprint":"279167d26a47e4829bd4961c58a6f155"},{"kind":"triggers","n":51,"fingerprint":"e9a0b1d5103571a98cc03164c9b72f17"}]
+const expected=[{"kind":"columns","n":511,"fingerprint":"dadf4c873ee61caed0f0023c0aa48760"},{"kind":"execute","n":277,"fingerprint":"059399fe655c1144bcbfab7b63728c3d"},{"kind":"functions","n":277,"fingerprint":"2a0edc238019b4ebea493a9647db3ddd"},{"kind":"policies","n":131,"fingerprint":"279167d26a47e4829bd4961c58a6f155"},{"kind":"triggers","n":51,"fingerprint":"e9a0b1d5103571a98cc03164c9b72f17"}]
 async function state(pg) {
   const contents = []
   for(const query of [
@@ -141,6 +163,6 @@ async function main(){
   await restore(initial,before)
   stage='compare test reference'
   assert.deepEqual(after[1],expected)
-  console.log('PASS 78 ledger entries + 2 prerequisites, synthetic bills, inventory, definitions, recovery')
+  console.log('PASS 79 ledger entries + 2 prerequisites, synthetic bills, inventory, definitions, recovery')
 }
 main().catch(e=>{console.error('STOP',stage,e.code,e.message.slice(0,450),e.hint,e.position,e.where?.slice(0,220));process.exitCode=1})

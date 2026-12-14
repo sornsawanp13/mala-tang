@@ -30,7 +30,7 @@ test('API stays closed before official connection, including forged or replayed 
   for(let i=0;i<2;i++)assert.deepEqual(await processBankPayment({paid:true},unexpected,unexpected),{status:'disabled'})
 })
 test('proposed bank contract requires exact credited order, recipient, provider, reference and net satang',()=>{
-  const order={id:'fixture',mode:'api',merchantId:'test',provider:'test',netSatang:1250,status:'pending'}
+  const order={id:'fixture',mode:'api',merchantId:'test',provider:'test',netSatang:1250,status:'pending',cancelled:false}
   const event={status:'settled',reference:'example',currency:'THB',provider:'test',orderRef:'fixture',merchantId:'test',amountSatang:1250}
   assert.equal(matchSettlement(order,event).amountSatang,1250)
   for(const change of [{orderRef:'other'},{status:'pending'},{merchantId:'other'},{amountSatang:1251},{amountSatang:'1250'},{currency:'USD'},{provider:'other'},{reference:''}]){

@@ -4,7 +4,7 @@ import {bankQrEnabled,processBankPayment,verifyBankPayment,matchSettlement} from
 
 const order={id:'fixture-order',mode:'api',merchantId:'fixture-merchant',provider:'fixture-bank',netSatang:7550,status:'pending',cancelled:false}
 const payment={orderRef:order.id,merchantId:order.merchantId,provider:order.provider,amountSatang:7550,currency:'THB',status:'settled',reference:'fixture-reference'}
-function fixture({notice={reference:payment.reference},transaction=payment,snapshot=order}={}) {
+function fixture({notice={verified:true,reference:payment.reference},transaction=payment,snapshot=order}={}) {
   const calls=[]
   return {calls,adapter:{provider:order.provider,
     async verifySignedNotification(raw){calls.push(['verify',raw]);return notice},
@@ -26,7 +26,7 @@ test('verified notification triggers independent lookup and exact snapshot match
 })
 test('missing or malformed signed reference never triggers lookup',async()=>{
   for(const notice of [null,{}, {reference:1},{reference:' '},{reference:'x\n'},{reference:'x'.repeat(161)}]){
-    const f=fixture({notice});assert.deepEqual(await verify(f),{status:'unverified'});assert.equal(f.calls.length,1)
+    const f=fixture({notice:notice && {verified:true,...notice}});assert.deepEqual(await verify(f),{status:'unverified'});assert.equal(f.calls.length,1)
   }
 })
 test('bank lookup with wrong reference or provider never reads order',async()=>{
@@ -56,4 +56,21 @@ test('read-only seam does not settle even on repeated valid notifications',async
   const f=fixture();let writes=0;f.adapter.settleOnce=()=>{writes++}
   for(let i=0;i<3;i++)assert.equal((await verify(f)).status,'verified')
   assert.equal(writes,0)
+})
+
+test('reject negative or ambiguous signature verification without any bank lookup',async()=>{
+  for(const flag of [false,undefined,'true',1,null]){
+    const f=fixture({notice:{verified:flag,reference:payment.reference}})
+    assert.deepEqual(await verify(f),{status:'unverified'})
+    assert.deepEqual(f.calls,[['verify',raw]])
+  }
+})
+test('direct matcher and adapter both fail closed on missing cancellation or invalid provider',async()=>{
+  for(const cancelled of [undefined,null,0,'false']) assert.equal(matchSettlement({...order,cancelled},payment),null)
+  const provider='x'.repeat(61)
+  assert.equal(matchSettlement({...order,provider},{...payment,provider}),null)
+  const f=fixture()
+  f.adapter.provider=provider
+  assert.deepEqual(await verify(f),{status:'unverified'})
+  assert.equal(f.calls.length,0)
 })
