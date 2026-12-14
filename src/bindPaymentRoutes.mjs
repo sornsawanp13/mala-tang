@@ -6,6 +6,10 @@ export function bindPaymentRoutes(source){
     source=source.replace(from,()=>to)
   }
   once('<PaymentConfigurationPanel/>','<PaymentRoutes db={db}/>')
+  once("[qr,setQr] = useState('')","[qr,setQr] = useBillQr(payment)")
+  once("[newQr,setNewQr]=useState('')","[newQr,setNewQr]=useBillQr(qrSale)")
+  once(",[qrImage,setQrImage]=useState('')","")
+  once("useEffect(()=>{let alive=true;setQrImage('')","const [qrImage,setQrImage]=useBillQr(qrKey);useEffect(()=>{let alive=true;setQrImage('')")
   once('function promptpayPayload(phone, amount) {',`function promptpayPayload(receiver,amount) {
     return paymentPayload(receiver,amount,legacyDynamic)
   }
@@ -20,5 +24,5 @@ export function bindPaymentRoutes(source){
   once('{newQr?<img',"{qrSale.promptpay_id?.startsWith('S')&&<p>QR ร้านค้า • ให้ลูกค้ากรอกยอดตามบิล</p>}{newQr?<img")
   once('{qrKey&&(qrImage?',"{qrKey.startsWith('S')&&<p>QR ร้านค้า • กรอกยอด {activeOrder.total_amount} บาท</p>}{qrKey&&(qrImage?")
   once("setQrSale({...qrSale,payment_status:'paid'});","if(features?.sound_enabled)playOrderTone();setQrSale({...qrSale,payment_status:'paid'});")
-  return "import PaymentRoutes from './PaymentRoutes.jsx';\nimport {paymentPayload} from './merchantQr.js';\n"+source
+  return "import PaymentRoutes,{useBillQr} from './PaymentRoutes.jsx';\nimport {paymentPayload} from './merchantQr.js';\n"+source
 }

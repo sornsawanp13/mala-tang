@@ -134,6 +134,14 @@ def customer(p,s,mode):
 def pos(p,s):
     login(p)
     button(p,'POS รับชำระเงิน').click()
+    p.evaluate("""() => {
+        window.billFrames = []
+        const send = BroadcastChannel.prototype.postMessage
+        BroadcastChannel.prototype.postMessage = function(frame) {
+          if (frame?.status) window.billFrames.push([frame.status, Boolean(frame.qr)])
+          return send.call(this, frame)
+        }
+    }""")
     with p.context.expect_page() as opened:
         button(p,'เปิดจอแสดงผลลูกค้า').click()
     display=opened.value
@@ -148,6 +156,10 @@ def pos(p,s):
     button(p,'ยืนยันรับเงินเข้าจริง').click()
     expect(p.get_by_text('รับเงินแล้ว',exact=True).first).to_be_visible()
     assert s.confirmed==1
+    p.wait_for_function("window.billFrames.some(([status]) => status === 'paid')")
+    frames=p.evaluate("window.billFrames")
+    assert ['pending',True] in frames and ['paid',True] not in frames
+    expect(display.get_by_alt_text('QR PromptPay')).not_to_be_visible()
 
 
 if __name__=='__main__':

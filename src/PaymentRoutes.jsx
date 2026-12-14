@@ -2,6 +2,14 @@ import React,{useEffect,useState} from 'react'
 import QRCode from 'qrcode'
 import {decodeUpload,route} from './merchantQr.js'
 
+// During a bill change React renders before the image effect runs.
+// Never publish the previous QR together with a new bill or a paid status.
+export function useBillQr(key) {
+  const [frame, setFrame] = useState(null)
+  const image = key && frame?.key === key ? frame.url : ''
+  return [image, url => setFrame(url ? {key, url} : null)]
+}
+
 const modeName={static:'QR ร้านค้าคงที่',dynamic:'QR ระบุยอดอัตโนมัติ',none:'ไม่ใช้รูปแบบสำรอง'}
 const blank=i=>({label:'บัญชี '+(i+1),bank:'',target:'',code:''})
 const fromRow=row=>row.qr_profiles??{
