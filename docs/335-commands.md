@@ -13,6 +13,7 @@ test "$(git branch --show-current)" = test-order-system
 git rev-parse HEAD
 work=$(mktemp -d)
 npm ci --no-audit --no-fund
+python3 -B tests/qr_release_subset.py
 python3 release/335/prepare.py --out "$work/reference.zip"
 node release/335/stage.mjs "$work/simulation" --simulate
 node tests/check_staged_origins.mjs "$work/simulation"
@@ -66,7 +67,7 @@ cmp "$backup/catalog.csv" "$work/restored.csv"
 python3 release/335/delta.py "$backup/ledger.csv" "$work/review.csv"
 ```
 
-ตรวจใบ review.csv ครบ 80 แถวกับ schema และนิยามฟังก์ชันจริง ประวัติฐานทดสอบมี 78 รุ่นที่จับคู่ด้วยเนื้อหาและ 2 เงื่อนไขประกอบนอกประวัติ ห้ามถือว่าปลายทางต้องใช้เท่ากัน สถานะ PRESENT ใช้ SKIP เมื่อผลมีอยู่แล้ว CONFLICT ต้องตรวจแก้ข้อขัดแย้งก่อนและห้าม APPLY หากอธิบายความแตกต่างไม่ได้ให้หยุด REVIEW จึงเลือก APPLY ได้เมื่อยืนยันว่าขาดจริง มิฉะนั้น SKIP โดยเฉพาะสองไฟล์ก่อนรุ่น 20261130020534 ห้ามนำฟังก์ชันเก่าไปเขียนทับตัวที่มีการป้องกันรุ่นใหม่แล้ว
+ตรวจใบ review.csv ครบ 81 แถวกับ schema และนิยามฟังก์ชันจริง ประวัติฐานทดสอบมี 79 รุ่นที่จับคู่ด้วยเนื้อหาและ 2 เงื่อนไขประกอบนอกประวัติ ห้ามถือว่าปลายทางต้องใช้เท่ากัน สถานะ PRESENT ใช้ SKIP เมื่อผลมีอยู่แล้ว CONFLICT ต้องตรวจแก้ข้อขัดแย้งก่อนและห้าม APPLY หากอธิบายความแตกต่างไม่ได้ให้หยุด REVIEW จึงเลือก APPLY ได้เมื่อยืนยันว่าขาดจริง มิฉะนั้น SKIP โดยเฉพาะสองไฟล์ก่อนรุ่น 20261130020534 ห้ามนำฟังก์ชันเก่าไปเขียนทับตัวที่มีการป้องกันรุ่นใหม่แล้ว
 
 เก็บคำตัดสินพร้อมเหตุผลของทุกแถวเป็นสำเนา decisions.csv ใส่คำเลือกในคอลัมน์ decision เท่านั้น ตรวจ diff ของ RLS, grants, schema, trigger และการตรวจ JWT แยกจาก fingerprint ตรวจ dependency ทุกรุ่นและบันทึก SHA-256 ของชุดที่ยอมรับ
 
@@ -75,9 +76,11 @@ python3 release/335/delta.py "$backup/ledger.csv" "$work/delta" \
   --decisions "$work/decisions.csv" --reviewed-commit "$REVIEWED_COMMIT"
 ```
 
-หากไม่มีส่วนต่างให้ข้ามการใช้ SQL ถ้ามีให้ตรวจทีละไฟล์ ห้ามใช้ประวัติทั้งหมดหรือสั่ง db push จากโฟลเดอร์เดิมโดยอัตโนมัติ ใช้คำสั่งนี้ซ้อมภายใต้ transaction เดียวเมื่อทุกไฟล์รองรับ และติดตามแต่ละรุ่นผ่านเครื่องมือจัดการ migration ของปลายทางเพื่อไม่ให้ลงซ้ำ
+ก่อนทั้งสองรอบ ให้ตรวจไฟล์ decisions.csv ตรงกับชุดที่ลงนามรับรองแล้ว เก็บ checksum ของไฟล์นี้แยกจากชุดทำงาน คำสั่ง --verify จะเทียบเนื้อหาและรายการไฟล์ทั้งหมดกับชุดที่เลือก ถ้าพบไฟล์ขาด เกิน หรือเปลี่ยนให้หยุด หากไม่มีส่วนต่างให้ข้ามการใช้ SQL ถ้ามีให้ตรวจทีละไฟล์ ห้ามใช้ประวัติทั้งหมดหรือสั่ง db push จากโฟลเดอร์เดิมโดยอัตโนมัติ ใช้คำสั่งนี้ซ้อมภายใต้ transaction เดียวเมื่อทุกไฟล์รองรับ และติดตามแต่ละรุ่นผ่านเครื่องมือจัดการ migration ของปลายทางเพื่อไม่ให้ลงซ้ำ
 
 ```bash
+python3 -B release/335/delta.py "$backup/ledger.csv" "$work/delta" \
+  --decisions "$work/decisions.csv" --reviewed-commit "$REVIEWED_COMMIT" --verify
 if test -d "$work/delta"; then
   (cd "$work/delta" && sha256sum -c SHA256SUMS)
   args=()
@@ -105,6 +108,8 @@ node release/335/stage.mjs "$work/candidate" --prepare
 ```bash
 test "${APPROVED_TARGET:?}" = "$PROJECT_REF"
 test "${APPROVED_SHA:?}" = "$REVIEWED_COMMIT"
+python3 -B release/335/delta.py "$backup/ledger.csv" "$work/delta" \
+  --decisions "$work/decisions.csv" --reviewed-commit "$REVIEWED_COMMIT" --verify
 if test -d "$work/delta"; then
   (cd "$work/delta" && sha256sum -c SHA256SUMS)
   args=()
@@ -124,6 +129,8 @@ fi
 ```
 
 นำเฉพาะ web จากชุดที่ตรวจแล้วขึ้นผ่านวิธีเผยแพร่เดิมของ Cloudflare Pages ที่เจ้าของอนุมัติ ไม่เปลี่ยนประเภทโครงการหรือแก้ main หากช่องทางเดิมไม่รองรับให้หยุด ตรวจไฟล์จาก URL จริงเทียบ SHA-256 พร้อมตรวจว่าไม่มีการส่งไปโครงการทดสอบ เปิดเฉพาะช่องทางที่ผ่านการรับรอง
+
+สำหรับ QR ให้เปรียบเทียบบิลค้างที่มีอยู่ด้วยเลขบิล สถานะ ยอดสุทธิ ผู้รับ และเงื่อนไขสลิปในระบบที่ควบคุมสิทธิ์เท่านั้น หากหน้ารับออเดอร์ออนไลน์ใน POS ขาดข้อมูลสลิป ให้พักเส้นทางนี้ก่อน ห้ามข้ามการตรวจเงินเข้าและเงื่อนไขแนบสลิป ใช้เว็บที่อ่าน QR เดิมครบทั้งสองชนิดและฐานที่ส่งสถานะการแนบได้ ตรวจความเข้ากันได้ในฐานซ้อมก่อนคืนบริการ
 
 หากมีปัญหาก่อน commit ให้หยุด transaction หาก commit แล้วให้หยุดรับงานที่กระทบ เก็บ snapshot หลังเกิดเหตุและรายการหลังตัดยอด ตรวจความเข้ากันได้ก่อนคืนเว็บผ่าน Deployments → Rollback to this deployment คืน Edge จากรุ่นก่อนตามชื่อและค่าที่สำรองไว้ ห้ามลดสิทธิ์ป้องกันเดิม ฐานข้อมูลให้ใช้การแก้ส่วนต่างที่ตรวจแล้วหรือกู้ลงฐานแยกและกระทบยอดตาม [เกณฑ์ย้อนกลับ](335-plan.md) ห้ามเขียนทับรายการหลังจุดสำรอง ห้ามโอนเงินระหว่างตรวจ
 

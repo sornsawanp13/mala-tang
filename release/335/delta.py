@@ -40,9 +40,12 @@ def main():
     parser.add_argument('out',type=Path)
     parser.add_argument('--decisions',type=Path)
     parser.add_argument('--reviewed-commit')
+    parser.add_argument('--verify',action='store_true',help='verify the reviewed subset offline without writing files')
     args=parser.parse_args()
+    if args.verify and (not args.decisions or args.out.is_symlink()):
+        parser.error('Verification requires decisions and a non-symlink output path')
     target=args.out.resolve()
-    if target.is_relative_to(ROOT) or target.exists():
+    if target.is_relative_to(ROOT) or (target.exists() and not args.verify):
         parser.error('New external path required')
     manifest,files=review(args.ledger)
     if not args.decisions:
@@ -68,6 +71,25 @@ def main():
         if status!='REVIEW' or decision!='APPLY':
             parser.error('Unresolved or duplicate migration '+path)
         selected.append(path)
+    if args.verify:
+        # sha256sum -c by itself permits unlisted files. Recreate the exact
+        # ordered manifest from the reviewed choices, including the no-op case.
+        if not selected:
+            if target.exists():
+                parser.error('Unexpected output for empty selection')
+            print('Verified empty selection. No SQL to run.')
+            return
+        expected={f'{i:03}_{Path(path).name}':files[path] for i,path in enumerate(selected,1)}
+        sums=''.join(sha256(data).hexdigest()+'  '+name+'\n' for name,data in expected.items())
+        expected['SHA256SUMS']=sums.encode('ascii')
+        if not target.is_dir() or {p.name for p in target.iterdir()}!=set(expected):
+            parser.error('Missing or extra files in migration subset')
+        for name,data in expected.items():
+            p=target/name
+            if p.is_symlink() or not p.is_file() or p.read_bytes()!=data:
+                parser.error('Changed migration subset: '+name)
+        print('Verified exact reviewed subset',len(selected),'files. No deployment performed.')
+        return
     if not selected:
         print('No changes selected. No output created.')
         return
