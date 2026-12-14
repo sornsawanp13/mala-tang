@@ -737,6 +737,12 @@ function App() {
   }
   const badCup=[...bowls.flatMap(b=>b.payload.sauces),...sauceCups].findIndex(c=>!validCup(c));
   const invalidSauces=badCup>=0 || cupOffset+sauceCups.length>maxCups;
+  const sauceAddIssue=sauceError?'โหลดข้อมูลน้ำจิ้มไม่สำเร็จ':!cart.length?'กรุณาเพิ่มวัตถุดิบในภาชนะอาหารปัจจุบันก่อนเพิ่มน้ำจิ้ม':!availableRecipes.length&&!availableSauceIngredients.length?'ร้านยังไม่มีน้ำจิ้มที่เปิดขาย':cupOffset+sauceCups.length>=maxCups?'ครบจำนวนถ้วยน้ำจิ้มสูงสุดต่อออเดอร์แล้ว':'';
+  function appendSauceCup(){
+    if(sauceAddIssue)return setNotice(sauceAddIssue);
+    const key=crypto.randomUUID();
+    setSauceCups(old=>cupOffset+old.length>=maxCups?old:[...old,{key,type:'',ingredients:[]}]);
+  }
   function updateCup(key,patch){setSauceCups(old=>old.map(c=>c.key===key?{...c,...patch}:c));}
   function changeSpoons(c,item,delta){
     const parts=c.ingredients||[], count=Number(parts.find(p=>String(p.ingredient_id)===String(item.id))?.spoons||0), next=count+delta;
@@ -1559,7 +1565,7 @@ function App() {
                 {sauceError && <p style={{ color: '#c62828' }}>{sauceError}</p>}
                 <button type="button" onClick={()=>{setSauceCups([]);setMixSpoons({});setRecipeChoice('');}}>ไม่รับน้ำจิ้มสำหรับถ้วยนี้</button>
                 {!availableRecipes.length&&!availableSauceIngredients.length&&<p role="status">ร้านยังไม่มีน้ำจิ้มที่เปิดขาย สามารถสั่งอาหารโดยไม่รับน้ำจิ้มได้</p>}
-                <button type="button" className="primary" disabled={!!sauceError||!cart.length||(!availableRecipes.length&&!availableSauceIngredients.length)||cupOffset+sauceCups.length>=maxCups} onClick={()=>setSauceCups(old=>[...old,{key:crypto.randomUUID(),type:'',ingredients:[]}])}>＋ เพิ่มถ้วยน้ำจิ้ม</button>
+                <p role="status">เลือกน้ำจิ้มแล้ว {cupOffset+sauceCups.length} / {maxCups} ถ้วยในออเดอร์นี้</p>
                 {sauceCups.map((c,i)=><div className="panel" key={c.key}>
                   <div className="line"><b>น้ำจิ้มถ้วยที่ {cupOffset+i+1}</b><b>{money(priceSauceCup(c,i))} บาท</b><button onClick={()=>setSauceCups(old=>old.filter(x=>x.key!==c.key))}>ลบ</button></div>
                   <div className="choices">{[['recipe','สูตรร้าน'],['custom','ผสมเอง']].filter(([type])=>type==='recipe'?availableRecipes.length>0:availableSauceIngredients.length>0).map(([type,label])=><button type="button" key={type} className={c.type===type?'active':''} onClick={()=>{if(c.type!==type)updateCup(c.key,{type,recipe_id:null,name:'',ingredients:[]});}}>{label}</button>)}</div>
@@ -1567,6 +1573,8 @@ function App() {
                   {c.type==='custom' && <>{sauceIngredients.map(item=>{const count=Number(c.ingredients?.find(p=>String(p.ingredient_id)===String(item.id))?.spoons||0);return <div className="line" key={item.id}><span>{item.name} {item.is_available===false?' · สินค้าหมด':''}</span><div><button disabled={!count} onClick={()=>changeSpoons(c,item,-1)}>−</button> {count} ช้อน <button disabled={item.is_available===false||count>=Number(item.max_spoons)} onClick={()=>changeSpoons(c,item,1)}>+</button></div></div>;})}<p>รวม {(c.ingredients||[]).reduce((n,p)=>n+Number(p.spoons),0)} / {sauceSettings.cup_capacity} ช้อน</p></>}
                   {!validCup(c)&&<p className="sub">กรุณาเลือกน้ำจิ้มให้ครบ หรือลบถ้วยนี้</p>}
                 </div>)}
+                <button type="button" className="primary" disabled={!!sauceAddIssue} onClick={appendSauceCup}>＋ เพิ่มถ้วยน้ำจิ้ม{cupOffset+sauceCups.length>0?'ถัดไป':''}</button>
+                {sauceAddIssue&&<p role="status" className="sub">{sauceAddIssue}</p>}
                 <p className="sub">ไม่รับน้ำจิ้ม สามารถข้ามได้ · ราคาจริงคำนวณใหม่เมื่อยืนยันออเดอร์</p>
               </section>
             )}
@@ -1667,7 +1675,7 @@ function App() {
 
               {sauceCups.map((cup, index) => (
                 <div className="line" key={cup.key}>
-                  <span>น้ำจิ้มถ้วยที่ {index + 1}: {sauceCupLabel(cup)}</span>
+                  <span>น้ำจิ้มถ้วยที่ {cupOffset + index + 1}: {sauceCupLabel(cup)}</span>
                   <b>{money(priceSauceCup(cup, index))} บาท</b>
                   <button onClick={() => setSauceCups(old => old.filter(x => x.key !== cup.key))}>ลบ</button>
                 </div>
