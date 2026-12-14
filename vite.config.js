@@ -1,3 +1,4 @@
+import {bindPaymentRoutes} from './src/bindPaymentRoutes.mjs';
 import {readFileSync} from 'node:fs';
 import QRCode from 'qrcode';
 import { defineConfig } from 'vite';
@@ -10,6 +11,7 @@ export default defineConfig({
     enforce: 'pre',
     transform(source, id) {
       if (!id.replaceAll('\\', '/').endsWith('/src/main.jsx')) return null;
+      source = bindPaymentRoutes(source);
       const slot = '<DeliveryZonesPanel db={db}/>';
       if (source.split(slot).length !== 2) {
         this.error('Expected one delivery zone editor in the shop entry module');

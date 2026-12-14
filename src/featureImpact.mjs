@@ -39,7 +39,7 @@ export function paymentReadiness(original, draft, channels) {
   if (!missing.length) return available;
   return {
     message: 'QR สำหรับ ' + missing.join(' และ ') +
-      ' ยังรับเงินไม่ได้ กรุณาตั้งค่าหมายเลขพร้อมเพย์ในเมนูตั้งค่าการชำระเงิน แล้วโหลดค่าจากร้านอีกครั้งก่อนปิดเงินสด',
+      ' ยังรับเงินไม่ได้ กรุณาตั้งค่า QR ร้านค้าหรือพร้อมเพย์ในเมนูตั้งค่าการชำระเงิน แล้วโหลดค่าจากร้านอีกครั้งก่อนปิดเงินสด',
     blocked: !draft.cash_enabled
   };
 }
