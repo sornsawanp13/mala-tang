@@ -87,6 +87,9 @@ def owner(p,s):
     attach('SHOP-334-TEST')
     expect(p.get_by_text('ยังไม่เปลี่ยน QR เดิม',exact=False)).to_be_visible()
     assert decode(preview)==STATIC
+    expect(button(p,'บันทึกการตั้งค่าชำระเงิน')).to_be_disabled()
+    attach(STATIC)
+    expect(button(p,'บันทึกการตั้งค่าชำระเงิน')).to_be_enabled()
     p.get_by_role('checkbox',name='QR ร้านค้าคงที่',exact=True).check()
     p.get_by_role('checkbox',name='รับเงินผ่าน QR',exact=True).check()
     p.get_by_role('combobox',name='รูปแบบหลัก').select_option('static')
