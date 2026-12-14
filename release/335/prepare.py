@@ -30,6 +30,21 @@ def collect():
         if hashlib.sha256(body).hexdigest() != r['sha256']:
             raise ValueError('Checksum mismatch ' + version)
         result[f'reference/{version}_{name}.sql'] = body
+    extra = HERE / 'prerequisites.csv'
+    with extra.open(encoding='utf-8', newline='') as fp:
+        requirements = list(csv.DictReader(fp))
+    if len(requirements) != 2 or len({r['source'] for r in requirements}) != 2:
+        raise ValueError('Expected two separate historical prerequisites')
+    result['prerequisites.csv'] = extra.read_bytes()
+    for row in requirements:
+        path = (ROOT / row['source']).resolve(strict=True)
+        if (row['before'] not in versions or path.parent != ROOT / 'supabase/migrations'
+                or path.suffix != '.sql'):
+            raise ValueError('Invalid prerequisite')
+        body = path.read_text(encoding='utf-8').strip(' \t\n').encode()
+        if hashlib.sha256(body).hexdigest() != row['sha256']:
+            raise ValueError('Changed prerequisite ' + path.name)
+        result['prerequisites/' + path.name] = body
     return result
 
 
@@ -38,7 +53,7 @@ def main():
     parser.add_argument('--out', type=Path, help='new ZIP outside this repository')
     out = parser.parse_args().out
     files = collect()
-    print('Verified 77 migration checksums')
+    print('Verified 77 migration checksums and 2 prerequisites')
     if out:
         if out.suffix != '.zip' or out.resolve().is_relative_to(ROOT):
             parser.error('Choose an external .zip path')
