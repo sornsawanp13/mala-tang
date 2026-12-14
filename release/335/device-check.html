@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="th"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>ซุปซุป หม่าล่า • ตรวจเครื่อง 334</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf7f2;color:#251919;font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:760px;padding:22px 16px 50px}h1{font-size:1.65rem;margin:6px 0}h2{font-size:1.12rem;margin:0 0 8px}
+section{background:white;border:1px solid #e7dcd2;border-radius:15px;margin:14px 0;padding:17px}
+button,select,input{border-radius:9px;padding:10px 13px;font:inherit;border:1px solid #b9a7a0;max-width:100%;min-height:44px;margin:4px 0}
+button{color:white;background:#97251d;border:0;cursor:pointer}button:disabled{background:#766b67;cursor:default}
+input[type=number]{width:7em}input[type=checkbox]{min-height:0;width:18px;height:18px;vertical-align:middle}
+b,a,output{color:#93271c}output{display:block;margin-top:6px;overflow-wrap:anywhere}p{margin:5px 0 10px}
+#ticket{display:none}img{display:block;width:155px;max-width:100%}
+@media print{main{display:none}#ticket{display:block;margin:auto;max-width:100%;text-align:center;overflow-wrap:anywhere;font-size:13px;border:1px dashed black}}
+</style>
+<main>
+<b>ซุปซุป หม่าล่า • 334</b><h1>ตรวจเครื่องก่อนเปิดร้าน</h1>
+<p>ใช้เฉพาะเว็บทดสอบ ผลแสดงในหน้านี้เท่านั้น ไม่มีการบันทึกบิลหรือส่งภาพและพิกัดให้ร้าน การตอบสนองของเบราว์เซอร์ยังต้องเทียบกับอุปกรณ์จริง</p>
+<a href="/">กลับร้านทดสอบ</a>
+<section><h2>H1 · จอขายและจอลูกค้า</h2>
+<p>เปิดหน้าต่างทดสอบแล้วย้ายไปจอที่สอง ตรวจข้อความไทยและยอด 75 บาท</p>
+<button id="display">เปิดหน้าต่างตัวอย่าง</button><output id="d"></output></section>
+<section><h2>H2 · เครื่องชั่ง</h2><p>อ่านค่าจากเครื่องเป็นกรัม ถ้าหักภาชนะบนเครื่องแล้วให้กรอกภาชนะ 0</p>
+<label>ชั่งได้ <input id="gross" type="number" min="0" step="1"></label>
+<label>ภาชนะ <input id="tare" type="number" min="0" step="1"></label>
+<output id="weight">กรอกสองค่าเพื่อเทียบน้ำหนักสุทธิ ไม่มีการอ่านพอร์ตเครื่องชั่ง</output></section>
+<section><h2>H3 · ใบเสร็จและใบครัว</h2>
+<p>เลือกกระดาษให้ตรงกับไดรเวอร์ ปิดหัวและท้ายกระดาษในหน้าพิมพ์ ตรวจขอบกระดาษและภาษาไทยในตัวอย่างก่อน</p>
+<select id="width" aria-label="หน้ากว้าง"><option>80</option><option>58</option></select> มม.
+<select id="kind" aria-label="เอกสาร"><option>ใบเสร็จ</option><option>ใบครัว</option></select>
+<h2>H4 · ลิ้นชักเงิน</h2>
+<p>ปิดคำสั่งเปิดลิ้นชักทั้งก่อนและหลังงานพิมพ์ ถ้าแยกประเภทงานไม่ได้ ให้เปิดด้วยมือเฉพาะตอนรับเงินสด เว็บอ่านสถานะลิ้นชักไม่ได้</p>
+<label><input id="safe" type="checkbox"> ตรวจแล้วว่าปิดการดีดทุกงานพิมพ์ในไดรเวอร์</label><br>
+<button disabled id="print">เปิดหน้าต่างพิมพ์ตัวอย่าง</button><output id="p"></output></section>
+<section><h2>H5 · อ่าน QR</h2><p>สแกนด้วยกล้องปกติ ต้องได้ข้อความ SHOP-334-TEST เท่านั้น รหัสนี้ไม่มีข้อมูลรับเงิน การยืนยันผู้รับจริงแยกต่างหากและห้ามกดโอน</p>
+<img src="__CHECK_QR__" alt="QR ทดสอบการอ่าน"></section>
+<section><h2>H6 · ตำแหน่งและกล้อง</h2><p>ขอสิทธิ์เมื่อกดปุ่มเท่านั้น กล้องจะปิดทันทีหลังเชื่อมต่อ</p>
+<button id="gps">ลองรับตำแหน่ง</button> <button id="camera">ลองเปิดกล้อง</button>
+<output id="g"></output><output id="c"></output></section>
+<section><h2>H7 · เว็บแอปและเครือข่าย</h2><p>เปิดร้านทดสอบก่อนเพื่อติดตั้งส่วนออฟไลน์ แล้วกลับมาตรวจอีกครั้ง</p>
+<button id="check">ตรวจอีกครั้ง</button><output id="network"></output><output id="pwa"></output></section></main>
+<div id="ticket"><strong>ซุปซุป หม่าล่า</strong><div id="paper"></div>ทดสอบเท่านั้น • ไม่มีการรับเงิน</div>
+<script>
+const el=id=>document.getElementById(id), show=(id,s)=>{el(id).textContent=s}
+el('display').onclick=()=>{
+ const w=open('','_blank','width=720,height=480')
+ if(!w)return show('d','เบราว์เซอร์ไม่เปิดหน้าต่าง ลองอนุญาตป๊อปอัป')
+ w.document.body.style.cssText='background:#231b1b;color:white;font:6vw system-ui;text-align:center'
+ w.document.body.textContent='ทดสอบจอลูกค้า · ซุปซุป หม่าล่า · 300 กรัม · 75 บาท'
+ show('d','เปิดหน้าต่างได้ ตรวจด้วยตาว่าอยู่บนจอที่สอง')
+}
+for(const id of ['gross','tare'])el(id).oninput=()=>{
+ const a=el('gross').valueAsNumber,b=el('tare').valueAsNumber
+ show('weight',[a,b].every(Number.isSafeInteger)&&a>b&&b>=0?'สุทธิ '+(a-b)+' กรัม':'กรอกกรัมเต็มทั้งสองค่า น้ำหนักสุทธิต้องมากกว่า 0')
+}
+let busy=false
+function lock(){el('print').disabled=busy||!el('safe').checked}
+el('safe').onchange=lock
+el('print').onclick=()=>{
+ if(busy||!el('safe').checked)return
+ busy=true;lock()
+ el('ticket').style.width=(Number(el('width').value)-8)+'mm'
+ show('paper',el('kind').value+' ทดสอบ 300 กรัม'+(el('kind').selectedIndex===0?' · 75 บาท':' · เผ็ดกลาง'))
+ try{window.print();show('p','ตรวจผลงานที่เครื่องจริงและดูว่าลิ้นชักยังปิดอยู่')}catch{show('p','เปิดหน้าพิมพ์ไม่ได้')}
+ finally{setTimeout(()=>{busy=false;lock()},3000)}
+}
+el('gps').onclick=()=>{
+ if(!navigator.geolocation)return show('g','เบราว์เซอร์ไม่รองรับ GPS')
+ el('gps').disabled=true;show('g','กำลังตรวจตำแหน่ง')
+ navigator.geolocation.getCurrentPosition(()=>{el('gps').disabled=false;show('g','รับตำแหน่งได้')},
+ ()=>{el('gps').disabled=false;show('g','รับตำแหน่งไม่ได้ ตรวจสิทธิ์และสัญญาณ')},{timeout:12000,maximumAge:0})
+}
+el('camera').onclick=async()=>{
+ let stream
+ el('camera').disabled=true
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false})
+  show('c',stream.getVideoTracks().some(t=>t.readyState==='live')?'เชื่อมต่อกล้องได้ ปิดกล้องแล้ว':'ไม่พบภาพจากกล้อง')
+ }catch{show('c','เปิดกล้องไม่ได้ ตรวจสิทธิ์และแอปอื่นที่ใช้กล้อง')}
+ finally{stream?.getTracks().forEach(t=>t.stop());el('camera').disabled=false}
+}
+let seq=0
+async function check(){
+ const n=++seq
+ const notify='Notification' in window?Notification.permission:'ไม่รองรับ'
+ show('pwa',(navigator.serviceWorker?.controller?'ส่วนออฟไลน์ทำงาน':'ยังไม่พบส่วนออฟไลน์')+' · สิทธิ์แจ้งเตือน '+notify)
+ try{
+  const response=await fetch('/preview-version.json',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)})
+  const data=await response.json()
+  if(!response.ok||data.branch!=='test-order-system'||!/^[0-9a-f]{40}$/.test(data.commit))throw Error()
+  if(n===seq)show('network','เชื่อมต่อ Preview ได้ รุ่น '+data.commit.slice(0,7))
+ }catch{if(n===seq)show('network','ยังยืนยันการเชื่อมต่อ Preview ไม่ได้')}
+}
+el('check').onclick=check
+for(const event of ['online','offline'])addEventListener(event,check)
+check()
+</script></html>

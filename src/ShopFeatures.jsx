@@ -64,7 +64,7 @@ export default function ShopFeatures({db,openPromotions}){
     {!review?<button disabled={!changed.length||busy} onClick={()=>setReview(true)}>ตรวจสอบผลกระทบ</button>:<section><h3>ตรวจสอบก่อนบันทึก</h3><ul>{changed.map(({key,label})=><li key={key}>{label} · {valueLabel(original[key])} → {valueLabel(draft[key])}</li>)}</ul>
       {featureImpact(original,draft,labels).map(message=><p key={message}>{message}</p>)}
       {!draft.finance_menu&&<p>เมนูรายงานจะถูกซ่อน ระบบยังบันทึกยอดขายและต้นทุนตามปกติ</p>}
-      {payment.blocked&&<p>{payment.message}</p>}}
+      {payment.blocked&&<p>{payment.message}</p>}
       <button disabled={busy} onClick={()=>setReview(false)}>กลับไปแก้ไข</button><button disabled={busy||payment.blocked} onClick={save}>ยืนยันบันทึก</button></section>}
     <p><button onClick={openPromotions}>จัดการโปรโมชั่นแต่ละรายการ</button></p></>}
     <details><summary>ประวัติการเปลี่ยนแปลงล่าสุด</summary>{history.map(entry=><article key={entry.id}><b>{entry.actor_username||entry.actor_user_id||'ระบบ'}</b> · {new Date(entry.created_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}<ul>{Object.entries(entry.new_data).map(([key,v])=><li key={key}>{labels[key]||key} · {valueLabel(entry.old_data[key])} → {valueLabel(v)}</li>)}</ul></article>)}</details>
