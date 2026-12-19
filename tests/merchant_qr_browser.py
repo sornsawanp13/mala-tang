@@ -123,7 +123,6 @@ def customer(p,s,mode):
                dict(id=s.order['order_id'],number=s.order['order_number'],token=uuid4().hex*2))
     p.reload()
     button(p,'ติดตามออเดอร์').click()
-    button(p,'ชำระผ่าน QR Code'+(' ปลายทาง' if mode=='cod' else '')).click()
     data=decode(p.get_by_alt_text('PromptPay QR'))
     if mode=='dynamic':
         assert '540512.00' in data and '010212' in data

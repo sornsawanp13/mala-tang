@@ -198,7 +198,6 @@ def slip(page, shop, button):
     page.evaluate("x=>localStorage.setItem('mala-tracking-v1',JSON.stringify([x]))",entry)
     page.reload()
     button('ติดตามออเดอร์').click()
-    button('ชำระผ่าน QR Code').click()
     image = page.get_by_alt_text('PromptPay QR')
     expect(image).to_be_visible()
     assert image.evaluate("img=>img.complete && img.naturalWidth > 0")

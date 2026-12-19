@@ -243,7 +243,6 @@ def phone(page,shop,case):
     page.evaluate("x=>localStorage.setItem('mala-tracking-v1', JSON.stringify([x]))",entry)
     page.reload()
     button(page,'ติดตามออเดอร์').click()
-    button(page,'ชำระผ่าน QR Code').click()
     expect(page.get_by_alt_text('PromptPay QR')).to_be_visible()
     data=page.evaluate("""async()=>{
       const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});

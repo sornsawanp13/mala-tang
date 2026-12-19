@@ -38,7 +38,6 @@ async def run():
                 page.set_default_timeout(45000)
                 await page.goto(PREVIEW,wait_until='domcontentloaded')
                 await page.get_by_role('button',name='ติดตามออเดอร์',exact=True).click()
-                await page.get_by_role('button',name='ชำระผ่าน QR Code',exact=True).click()
                 await expect(page.get_by_alt_text('PromptPay QR')).to_be_visible(timeout=45000)
                 mode = fixture['mode']
                 file_input = page.locator('input[type=file]')

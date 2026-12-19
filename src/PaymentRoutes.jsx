@@ -100,7 +100,7 @@ export default function PaymentRoutes({db}){
   }
   const options=profiles.accounts.map((x,i)=><option key={i} value={i}>{i+1} · {x.label} {x.bank}</option>)
   return <section className="panel"><h2>ตั้งค่าการชำระเงิน</h2>
-    <form onSubmit={save}>
+    <form className="payment-settings" onSubmit={save}>
     <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0,display:'grid',gap:12}}>
       <h3>บัญชีรับเงิน</h3>
       <label>แก้ไขบัญชี<select disabled={!!uploadError} value={index} onChange={e=>{say('');select(Number(e.target.value))}}>{options}</select></label>
@@ -110,7 +110,7 @@ export default function PaymentRoutes({db}){
       <label>ชื่อเรียกบัญชี<input required maxLength={80} value={a.label} onChange={e=>change({label:e.target.value})}/></label>
       <label>ธนาคาร<input maxLength={100} value={a.bank} onChange={e=>change({bank:e.target.value})}/></label>
       <label>หมายเลขพร้อมเพย์<input inputMode="numeric" autoComplete="off" maxLength={13} pattern="0[0-9]{9}|[0-9]{13}" value={a.target} onChange={e=>change({target:e.target.value})}/></label>
-      <small>ใช้หมายเลขที่ลงทะเบียนพร้อมเพย์ ชื่อธนาคารเป็นข้อมูลกำกับเท่านั้น</small>
+      <small>QR ร้านค้าคงที่จากกรุงศรีมั่งมีหรือธนาคารอื่นเว้นหมายเลขพร้อมเพย์ได้ กรอกหมายเลขเฉพาะเมื่อใช้ QR ระบุยอดอัตโนมัติ</small>
       <label>อัปโหลดหรือเปลี่ยนรูป QR ร้านค้า<input type="file" accept="image/png,image/jpeg,image/webp" onChange={upload}/></label>
       <small>ครอบรูปให้มี Thai QR เดียว ไม่ระบุยอด อ่านรหัสบนเครื่องแล้วสร้างภาพใหม่โดยไม่เก็บรูปต้นฉบับ</small>
       {uploadError&&<div role="alert">
@@ -138,12 +138,14 @@ export default function PaymentRoutes({db}){
       <label>รูปแบบสำรอง<select value={profiles.fallback} onChange={e=>update({fallback:e.target.value})}>
         {Object.keys(modeName).filter(m=>m!==profiles.primary).map(m=><option key={m} value={m}>{modeName[m]}</option>)}
       </select></label>
-      <p>บิลใหม่หลังบันทึก • {!row.qr_enabled?'ปิดรับ QR':selected?modeName[selected.mode]+' · '+selected.account.label+' '+selected.account.bank:'ยังไม่พร้อม'}</p>
+      <p>บิลใหม่หลังบันทึก • {!row.qr_enabled?'ปิดรับ QR':selected?(selected.mode===profiles.primary?'':'ใช้รูปแบบสำรอง • ')+modeName[selected.mode]+' · '+selected.account.label+' '+selected.account.bank:'ยังไม่พร้อม'}</p>
       <small>ใช้รูปแบบสำรองเมื่อรูปแบบหลักปิดหรือขาดข้อมูล เลือกครั้งเดียวตอนสร้างบิล ตรวจเงินเข้าจริงก่อนกดยืนยันทุกครั้ง</small>
       <label>การแนบสลิป<select value={row.slip_mode} onChange={e=>toggle('slip_mode',e.target.value)}>
         <option value="required">บังคับแนบสลิป</option><option value="optional">แนบหรือไม่ก็ได้</option><option value="none">ไม่ต้องแนบ</option>
       </select></label>
-      <button type="submit" disabled={!!uploadError}>บันทึกการตั้งค่าชำระเงิน</button>
+      <button className="primary" type="submit" disabled={!!uploadError}>
+        {busy?'กำลังดำเนินการ…':'บันทึกการตั้งค่าชำระเงิน'}
+      </button>
       <button type="button" onClick={load}>โหลดค่าที่บันทึกไว้ใหม่</button>
     </fieldset></form>
     <p role="status">{message}</p>

@@ -43,7 +43,6 @@ def camera_cancel(page,shop,button):
     page.evaluate("x=>localStorage.setItem('mala-tracking-v1',JSON.stringify([x]))",entry)
     page.reload()
     button('ติดตามออเดอร์').click()
-    button('ชำระผ่าน QR Code').click()
     expect(page.get_by_alt_text('PromptPay QR')).to_be_visible()
     field=page.locator('input[type=file]')
     send=button('ส่งหลักฐานการชำระเงิน')

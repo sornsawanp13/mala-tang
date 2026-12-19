@@ -1,3 +1,4 @@
+import {paymentPayload,crc16} from './merchantQr.js';
 import {cartProblems,channelProblems,deliveryProblems} from './checkoutValidation.mjs';
 import ShopFeatures,{useShopFeatures} from './ShopFeatures';
 import {promotionInput, promotionInstant} from './promotionTime';
@@ -98,17 +99,27 @@ function DeliveryMapPicker({latitude,longitude,onChoose}){
   </div>;
 }
 
-function promptpayPayload(phone, amount) {
+// The server chooses the primary or fallback receiver when the bill is created.
+function promptpayPayload(receiver, amount) {
+  return paymentPayload(receiver, amount, dynamicPromptPay);
+}
+
+function dynamicPromptPay(phone, amount) {
   if (!/^(0[0-9]{9}|[0-9]{13})$/.test(phone) || !Number.isFinite(Number(amount)) || Number(amount) <= 0) throw new Error('ข้อมูล QR ไม่ถูกต้อง');
   const tlv = (id, value) => id + String(value.length).padStart(2, '0') + value;
   const account = tlv('00','A000000677010111') + (phone.length===13?tlv('02',phone):tlv('01','0066'+phone.slice(1)));
   const body = '000201010212' + tlv('29',account) + '5303764' + tlv('54',Number(amount).toFixed(2)) + '5802TH6304';
-  let crc = 0xffff;
-  for (const c of body) {
-    crc ^= c.charCodeAt(0) << 8;
-    for (let i=0;i<8;i++) crc = ((crc << 1) ^ ((crc & 0x8000) ? 0x1021 : 0)) & 0xffff;
-  }
-  return body + crc.toString(16).toUpperCase().padStart(4,'0');
+  return body + crc16(body);
+}
+
+function payableQr(order) {
+  if (!order || order.cancelled_at || order.waiting_for_acceptance ||
+      !(order.accepted_at || order.acceptance_required === false)) return false;
+  if (order.payment_method === 'promptpay')
+    return order.order_status === 'pending' && order.payment_status === 'pending';
+  return order.payment_method === 'cod' && order.cod_payment_type === 'promptpay' &&
+    order.order_status === (order.fulfillment_type === 'delivery' ? 'arrived' : 'ready') &&
+    ['pending','rejected'].includes(order.payment_status);
 }
 
 function playOrderTone(){
@@ -266,24 +277,22 @@ function App() {
     );
   }
   const [codBusy,setCodBusy]=useState(false);
-  async function payCod(h,retry){
-    if(codBusy || uploading || pending || payment) return;
-    setCodBusy(true);
-    try {
-      const args={p_order_id:h.id,p_tracking_token:h.token};
-      if(retry){const x=await db.rpc('retry_cod_payment',args);if(x.error||x.data!==true)throw new Error(x.error?.message||'ลองใหม่ไม่ได้');}
-      const {data,error}=await db.rpc('prepare_cod_payment',args);
-      if(error||!data?.success)throw new Error(error?.message||'ยังไม่สามารถชำระเงินได้');
-      const mode=await db.rpc('read_order_slip_mode',args); if(mode.error||!mode.data)throw Error('โหลดเงื่อนไขสลิปไม่สำเร็จ'); setSlip(null);setPayment({...data,slip_mode_snapshot:mode.data,payment_method:'cod',payment_status:'pending'});setPage('shop');
-    }catch(e){setNotice(e.message);}finally{setCodBusy(false);}
+  const [qrChoice,chooseQr]=useState(null);
+  const [qrError,setQrError]=useState('');
+  function closePayment(){
+    chooseQr({id:null});
+    setPayment(null);
+    setSlip(null);
   }
-  async function payAccepted(h){
-    if(codBusy || uploading || pending || payment) return;
+  async function retryCod(h){
+    if(codBusy || uploading || pending) return;
     setCodBusy(true);
     try {
-      const {data,error}=await db.rpc('prepare_accepted_payment',{p_order_id:h.id,p_tracking_token:h.token});
-      if(error||!data?.success)throw new Error(error?.message||'ยังไม่สามารถชำระเงินได้');
-      const mode=await db.rpc('read_order_slip_mode',{p_order_id:h.id,p_tracking_token:h.token}); if(mode.error||!mode.data)throw Error('โหลดเงื่อนไขสลิปไม่สำเร็จ'); setSlip(null);setPayment({...data,slip_mode_snapshot:mode.data,payment_method:'promptpay'});setPage('shop');
+      const {data,error}=await db.rpc('retry_cod_payment',{p_order_id:h.id,p_tracking_token:h.token});
+      if(error||data!==true)throw Error('ยังส่งสลิปใหม่ไม่ได้ กรุณาตรวจสถานะอีกครั้ง');
+      setTracked(rows=>rows[h.id]?.payment_status==='rejected'
+        ? {...rows,[h.id]:{...rows[h.id],payment_status:'pending'}} : rows);
+      chooseQr({id:h.id});
     }catch(e){setNotice(e.message);}finally{setCodBusy(false);}
   }
   const [payment,setPayment] = useState(null);
@@ -296,7 +305,7 @@ function App() {
     let active=true;
     setQr('');
     if (payment?.payment_status === 'pending' && payment.promptpay_id && payment.upload_token) {
-      Promise.resolve().then(()=>QRCode.toDataURL(promptpayPayload(payment.promptpay_id,payment.total_amount),{width:640,margin:4,errorCorrectionLevel:'M'})).then(url=>{if(active)setQr(url);}).catch(()=>{if(active)setNotice('สร้าง QR ไม่สำเร็จ กรุณาติดต่อร้าน');});
+      Promise.resolve().then(()=>QRCode.toDataURL(promptpayPayload(payment.promptpay_id,payment.total_amount),{width:640,margin:4,errorCorrectionLevel:'M'})).then(url=>{if(active)setQr(url);}).catch(()=>{if(active)setQrError('สร้าง QR ของบิลนี้ไม่ได้ กรุณาติดต่อร้านก่อนโอนเงิน');});
     }
     return ()=>{active=false;};
   },[payment]);
@@ -311,7 +320,9 @@ function App() {
       form.append('file',slip);
       const {data,error}=await db.functions.invoke('upload-payment-slip',{body:form});
       if(error || !data?.success || data.payment_status!=='reviewing') throw new Error('ยังยืนยันการส่งสลิปไม่ได้ กรุณากดตรวจสอบสถานะก่อนส่งซ้ำ');
-      setPayment({...payment,payment_status:'reviewing',upload_token:null,promptpay_id:null});
+      setTracked(rows=>rows[payment.order_id]?.payment_status==='pending'
+        ? {...rows,[payment.order_id]:{...rows[payment.order_id],payment_status:'reviewing'}} : rows);
+      closePayment();
       sessionStorage.removeItem('mala-v5-pending'); setPending(null); setSlip(null);
       setNotice('ส่งสลิปแล้ว รอร้านตรวจสอบ');
     } catch(e){setNotice(e.message);} finally {uploadLock.current=false;setUploading(false);}
@@ -356,8 +367,8 @@ function App() {
           const {data,error}=await db.rpc('track_customer_order_326',{p_order_id:h.id,p_tracking_token:h.token});
           return [h.id,error?{error:true}:data||{missing:true}];
         }));
-        if(active)setTracked(Object.fromEntries(results));
-      } catch {if(active)setTrackingError('เชื่อมต่อไม่ได้ กรุณารอสักครู่');}
+        if(active){setTracked(Object.fromEntries(results));setTrackingError('');}
+      } catch {if(active){setTracked({});setTrackingError('เชื่อมต่อไม่ได้ กำลังตรวจสอบสถานะใหม่ กรุณารอก่อนโอนเงิน');}}
       finally {busy=false;}
     }
     refresh(); const timer=setInterval(refresh,10000);
@@ -367,7 +378,7 @@ function App() {
 
   const paymentPanel = React.useRef(null);
   useEffect(() => {
-    if (page === 'shop' && payment) paymentPanel.current?.scrollIntoView({behavior:'smooth',block:'start'});
+    if (page === 'tracking' && qr) paymentPanel.current?.scrollIntoView({block:'start'});
   }, [page, payment?.order_id, payment?.payment_status, qr]);
   const [ingredients, setIngredients] = useState([]);
   const [soups, setSoups] = useState([]);
@@ -398,6 +409,44 @@ function App() {
   const [pending, setPending] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem('mala-v5-pending') || 'null'); } catch { return null; }
   });
+  // Open only the newest ticket automatically. Older bills require an explicit choice.
+  const entry=qrChoice===null ? history[0] : history.find(h=>h.id===qrChoice.id);
+  const ticket=entry && tracked[entry.id];
+  const canPrepare=page==='tracking' && !pending && entry && ticket?.order_id===entry.id &&
+    payableQr(ticket) && ticket.payment_status==='pending';
+  const qrId=canPrepare ? entry.id : null;
+  const qrToken=canPrepare ? entry.token : null;
+  const qrMethod=canPrepare ? ticket.payment_method : null;
+  const qrTotal=canPrepare ? Number(ticket.total_amount) : null;
+  useEffect(()=>{
+    if(page!=='tracking'){chooseQr(null);setTracked({});}
+  },[page]);
+  useEffect(()=>{
+    setPayment(null);
+    setSlip(null);
+    setQrError('');
+    if(!qrId || !db) return;
+    let current=true;
+    async function prepare(){
+      const args={p_order_id:qrId,p_tracking_token:qrToken};
+      const rpc=qrMethod==='cod'?'prepare_cod_payment':'prepare_accepted_payment';
+      const {data,error}=await db.rpc(rpc,args);
+      if(!current)return;
+      if(error || !data?.success || data.order_id!==qrId || !data.upload_token || !data.promptpay_id ||
+         !(qrTotal>0) || Number(data.total_amount)!==qrTotal ||
+         ((qrMethod==='promptpay' || data.payment_status!=null) && data.payment_status!=='pending'))
+        throw Error('ไม่สามารถยืนยันข้อมูลการชำระเงินของบิลนี้ได้');
+      const mode=await db.rpc('read_order_slip_mode',args);
+      if(!current)return;
+      if(mode.error || !['required','optional','none'].includes(mode.data))
+        throw Error('โหลดเงื่อนไขสลิปไม่สำเร็จ');
+      setNotice('');
+      setPayment({...data,payment_method:qrMethod,payment_status:'pending',slip_mode_snapshot:mode.data});
+    }
+    prepare().catch(()=>{if(current)setQrError('ยังโหลด QR ไม่สำเร็จ กรุณาตรวจสถานะบิลแล้วลองอีกครั้งก่อนโอนเงิน');});
+    return ()=>{current=false;};
+  },[qrId,qrToken,qrMethod,qrTotal,qrChoice]);
+
   const submitLock = React.useRef(false);
   const [soup, setSoup] = useState('');
   const [spice, setSpice] = useState('เผ็ดกลาง');
@@ -1024,19 +1073,13 @@ function App() {
       if (!error && data?.success) {setProductCart([]);setProductNotes({});}
       if(error || !data?.success) throw new Error('ยังไม่ได้รับการยืนยัน กรุณาลองส่งคำขอเดิมอีกครั้ง');
       rememberOrder(data,data.tracking_token || payload.request_token);
-      if(data.payment_method==='promptpay' && !data.waiting_for_acceptance && data.upload_token) {
-        setPayment(data);
-        if(data.payment_status!=='pending') {sessionStorage.removeItem('mala-v5-pending');setPending(null);}
-        setCart([]);setBowls([]);setSauceCups([]);
-        setNotice('ออเดอร์ '+data.order_number+' · '+money(data.total_amount)+' บาท');
-        return;
-      }
+      chooseQr(null);
       sessionStorage.removeItem('mala-v5-pending'); setPending(null);
       setCart([]); setBowls([]); setSauceCups([]);
       setPage('tracking');
       if(data.waiting_for_acceptance){setNotice('ส่งออเดอร์แล้ว รอร้านตอบรับ');return;}
       if(data.payment_method==='promptpay'){
-        setNotice('รับออเดอร์ '+data.order_number+' แล้ว กดชำระผ่าน QR Code ในหน้าติดตาม');
+        setNotice('รับออเดอร์ '+data.order_number+' แล้ว กำลังเตรียม QR ในหน้าติดตาม');
         return;
       }
       setNotice('รับออเดอร์ '+data.order_number+' ยอดชำระทั้งหมด '+money(data.total_amount)+' บาท '+(data.payment_method==='cod'?'ชำระเงินปลายทางเมื่อได้รับอาหาร':'กรุณาชำระเงินสดที่ร้าน'));
@@ -1329,6 +1372,37 @@ function App() {
     return groups;
   }, [ingredients,rates,salesConfig?.categories]);
 
+  function paymentPanelView(){
+    return (
+      <section className="panel customer-payment" ref={paymentPanel} style={{scrollMarginTop:24,background:'#ffffff',border:'1px solid #dddddd',borderRadius:16,padding:'12px 4px',color:'#222'}}>
+        <h2 style={{color:'#b50920',fontSize:20,margin:'0 0 12px'}}>ชำระเงิน</h2>
+        <p style={{color:'#666',fontSize:14}}>ออเดอร์ {payment.order_number}</p>
+        <div style={{textAlign:'center',padding:'12px 0 20px',borderBottom:'1px solid #dddddd'}}>
+          <div style={{color:'#666',fontWeight:600}}>ยอดชำระทั้งหมด</div>
+          <h2 style={{color:'#b50920',fontSize:32,margin:'8px 0 0'}}>{money(payment.total_amount)} บาท</h2>
+        </div>
+          <div style={{textAlign:'center',padding:'16px 0 8px'}}>
+            <h3 style={{margin:'0 0 12px'}}>ชำระผ่าน QR Code</h3>
+            {qr && <img src={qr} alt="PromptPay QR" style={{width:'min(340px, 48dvh)',height:'auto',maxWidth:'100%',display:'block',margin:'auto',borderRadius:8,border:'1px solid #ddd',boxSizing:'border-box',background:'#fff'}}/>}
+            {!qr && <p>กำลังเตรียม QR Code หากไม่แสดง กรุณาตรวจสอบสถานะออเดอร์</p>}
+            {qr && <p style={{margin:'8px 0'}}><a style={{color:'#666',fontSize:13,textDecoration:'underline'}} href={qr} download={`PromptPay-${payment.order_number}.png`}>บันทึกรูป QR Code</a></p>}
+            <p style={{fontSize:14,color:'#666'}}>สแกนผ่านแอปธนาคารเพื่อชำระเงิน</p>
+          </div>
+          <p>{payment.slip_mode_snapshot==='none'?'ไม่ต้องแนบสลิป ร้านจะตรวจสอบยอดเงิน':payment.slip_mode_snapshot==='optional'?'แนบสลิปได้ตามสะดวก ร้านจะตรวจสอบยอดเงิน':'ต้องแนบสลิปเพื่อให้ร้านตรวจสอบ'}</p>
+          {payment.slip_mode_snapshot!=='none' && <> <button type="button" disabled={uploading||submitting} onClick={()=>slipInput.current?.click()} style={{display:'flex',flexDirection:'column',alignItems:'center',gap:8,padding:20,border:'1px dashed #c9c9c9',borderRadius:10,textAlign:'center',cursor:'pointer',position:'relative',marginBottom:12,width:'100%',background:'#fff',color:'#222',boxSizing:'border-box'}}>
+            <span aria-hidden="true" style={{fontSize:26}}>↑</span>
+            <strong>แนบสลิปการโอนเงิน</strong>
+            <span style={{fontSize:13,color:'#666'}}>JPG, PNG, WEBP ไม่เกิน 5 MB</span>
+            {slip && <span style={{overflowWrap:'anywhere'}}>{slip.name}</span>}
+          </button>
+          <input ref={slipInput} aria-label="แนบสลิปการโอนเงิน" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading||submitting} onChange={e=>{const file=e.target.files?.[0];if(file)setSlip(file);e.target.value='';}} style={{display:'none'}}/>
+          <button className="primary" style={{width:'100%',minHeight:48,borderRadius:8}} disabled={!slip||!qr||uploading||submitting} onClick={uploadSlip}>{uploading?'กำลังส่งสลิป...':'ส่งหลักฐานการชำระเงิน'}</button></>}
+          {['optional','none'].includes(payment.slip_mode_snapshot)&&<button disabled={uploading||submitting} onClick={closePayment}>ติดตามการตรวจสอบยอดเงิน (ไม่ส่งสลิป)</button>}
+          <button disabled={uploading} onClick={closePayment}>ปิด QR และดูสถานะออเดอร์</button>
+      </section>
+    );
+  }
+
   return (
     <>
       <header style={/^#[0-9a-f]{6}$/i.test(salesConfig?.theme_color||'') ?
@@ -1385,14 +1459,22 @@ function App() {
               const steps=[...(o.acceptance_required?[['waiting','รอตอบรับออเดอร์']]:[]),['pending',o.acceptance_required?'ร้านตอบรับออเดอร์แล้ว':'ร้านได้รับออเดอร์แล้ว'],['preparing','กำลังทำอาหาร'],['ready',delivery?'อาหารพร้อมส่ง':'อาหารพร้อมรับ'],...(delivery?[['delivering','กำลังนำส่ง'],['arrived','อาหารมาถึงแล้ว']]:[]),['completed','ออเดอร์เสร็จสิ้น']];
               const status=cancelled?'cancelled':waiting?'waiting':o.order_status==='out_for_delivery'?'delivering':o.order_status;
               const index=steps.findIndex(x=>x[0]===status);
-              const payLabels={pending:'รอชำระเงิน',reviewing:'รอตรวจสอบสลิป',paid:'ชำระเงินเรียบร้อยแล้ว',rejected:'สลิปไม่ผ่านการตรวจสอบ'};
+              const payLabels={pending:'รอชำระเงิน',reviewing:'ส่งสลิปแล้ว รอร้านตรวจสอบ',paid:'ชำระเงินเรียบร้อยแล้ว',rejected:'สลิปไม่ผ่านการตรวจสอบ'};
               return <section key={h.id} className="panel" style={{marginTop:16}}>
                 <h3>{o.order_number}</h3><h2>{money(o.total_amount)} บาท</h2>
                 <p>{({cash:'ชำระเงินสดที่ร้าน',promptpay:'ชำระผ่าน QR Code',cod:o.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'})[o.payment_method]||o.payment_method} · {status==='cancelled' && o.payment_status==='pending'?'ไม่ต้องชำระเงิน':waiting?'ยังไม่เปิดรับชำระเงิน':payLabels[o.payment_status]||o.payment_status}</p>
                 {(o.products||[]).map(item=><div className="line" key={item.id}><span>{item.name} × {item.quantity}{item.note && <small className="unit-order-note">หมายเหตุ: {item.note}</small>}</span><b>{money(Number(item.unit_price)*item.quantity)} บาท</b></div>)}
                 {waiting && <p>กรุณารอร้านตอบรับก่อนชำระเงิน</p>}
-                {!waiting && (o.acceptance_required===false || o.accepted_at) && status==='pending' && o.payment_method==='promptpay' && o.payment_status==='pending' && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payAccepted(h)}>ชำระผ่าน QR Code</button>}
-                {o.payment_method==='cod' && o.cod_payment_type==='promptpay' && (delivery?status==='arrived':status==='ready') && ['pending','rejected'].includes(o.payment_status) && <button disabled={codBusy||!!pending||!!payment} onClick={()=>payCod(h,o.payment_status==='rejected')}>{o.payment_status==='rejected'?'ส่งสลิปใหม่':'ชำระผ่าน QR Code ปลายทาง'}</button>}
+                {payableQr(o) && o.order_id===h.id && (qrId===h.id && !qrError ? (
+                  payment?.order_id===h.id && payment.payment_method===qrMethod && Number(payment.total_amount)===qrTotal
+                    ? paymentPanelView() : <p role="status">กำลังเตรียม QR สำหรับออเดอร์นี้…</p>
+                ) : <>
+                  {qrId===h.id && qrError && <p role="alert">{qrError}</p>}
+                  <button className="primary" disabled={codBusy||!!pending||uploading}
+                    onClick={()=>o.payment_status==='rejected'?retryCod(h):chooseQr({id:h.id})}>
+                    {o.payment_status==='rejected'?'ส่งสลิปใหม่':o.payment_method==='cod'?'ชำระผ่าน QR Code ปลายทาง':'ชำระผ่าน QR Code'}
+                  </button>
+                </>)}
                 {(deliverySettings.chat||deliverySettings.reviews)&&<OrderInteractions features={features} db={db} history={h} order={o} chatEnabled={deliverySettings.chat} reviewsEnabled={deliverySettings.reviews}/>}
                 {cancelled && <div role="status" style={{padding:20,border:'2px solid #dc2626',borderRadius:12,textAlign:'center',background:'#fff5f5',color:'#991b1b'}}><h2>✕ ออเดอร์ถูกยกเลิก</h2><strong>{o.order_number}</strong>{o.cancelled_by==='shop' && <p>ร้านไม่สามารถรับออเดอร์ของคุณได้</p>}<p>เหตุผล: {o.cancellation_reason||'ไม่ระบุ'}</p>{o.payment_status==='pending' && <strong>ไม่ต้องชำระเงิน</strong>}</div>}
                 {cancelled?null:index<0?<p>สถานะ: {status==='cancelled'?'ยกเลิกแล้ว':status}</p>:steps.map(([key,label],i)=>{
@@ -1764,35 +1846,7 @@ function App() {
               </div>
             </section>
             </fieldset>
-            {payment && <section className="panel" ref={paymentPanel} style={{scrollMarginTop:24,background:'#ffffff',border:'1px solid #dddddd',borderRadius:16,padding:18,color:'#222'}}>
-              <h2 style={{color:'#b50920',fontSize:20,margin:'0 0 12px'}}>ชำระเงิน</h2>
-              <p style={{color:'#666',fontSize:14}}>ออเดอร์ {payment.order_number}</p>
-              <div style={{textAlign:'center',padding:'12px 0 20px',borderBottom:'1px solid #dddddd'}}>
-                <div style={{color:'#666',fontWeight:600}}>ยอดชำระทั้งหมด</div>
-                <h2 style={{color:'#b50920',fontSize:32,margin:'8px 0 0'}}>{money(payment.total_amount)} บาท</h2>
-              </div>
-              {payment.payment_status==='pending' ? <>
-                <div style={{textAlign:'center',padding:'16px 0 8px'}}>
-                  <h3 style={{margin:'0 0 12px'}}>ชำระผ่าน QR Code</h3>
-                  {qr && <img src={qr} alt="PromptPay QR" style={{width:420,height:'auto',maxWidth:'100%',display:'block',margin:'auto',borderRadius:8,border:'1px solid #ddd',boxSizing:'border-box',background:'#fff'}}/>}
-                  {!qr && <p>กำลังเตรียม QR Code หากไม่แสดง กรุณาตรวจสอบสถานะออเดอร์</p>}
-                  {qr && <p style={{margin:'8px 0'}}><a style={{color:'#666',fontSize:13,textDecoration:'underline'}} href={qr} download={`PromptPay-${payment.order_number}.png`}>บันทึกรูป QR Code</a></p>}
-                  <p style={{fontSize:14,color:'#666'}}>สแกนผ่านแอปธนาคารเพื่อชำระเงิน</p>
-                </div>
-                <p>{payment.slip_mode_snapshot==='none'?'ไม่ต้องแนบสลิป ร้านจะตรวจสอบยอดเงิน':payment.slip_mode_snapshot==='optional'?'แนบสลิปได้ตามสะดวก ร้านจะตรวจสอบยอดเงิน':'ต้องแนบสลิปเพื่อให้ร้านตรวจสอบ'}</p>
-                {payment.slip_mode_snapshot!=='none' && <> <button type="button" disabled={uploading||submitting} onClick={()=>slipInput.current?.click()} style={{display:'flex',flexDirection:'column',alignItems:'center',gap:8,padding:20,border:'1px dashed #c9c9c9',borderRadius:10,textAlign:'center',cursor:'pointer',position:'relative',marginBottom:12,width:'100%',background:'#fff',color:'#222',boxSizing:'border-box'}}>
-                  <span aria-hidden="true" style={{fontSize:26}}>↑</span>
-                  <strong>แนบสลิปการโอนเงิน</strong>
-                  <span style={{fontSize:13,color:'#666'}}>JPG, PNG, WEBP ไม่เกิน 5 MB</span>
-                  {slip && <span style={{overflowWrap:'anywhere'}}>{slip.name}</span>}
-                </button>
-                <input ref={slipInput} aria-label="แนบสลิปการโอนเงิน" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading||submitting} onChange={e=>{const file=e.target.files?.[0];if(file)setSlip(file);e.target.value='';}} style={{display:'none'}}/>
-                <button className="primary" style={{width:'100%',minHeight:48,borderRadius:8}} disabled={!slip||!qr||uploading||submitting} onClick={uploadSlip}>{uploading?'กำลังส่งสลิป...':'ส่งหลักฐานการชำระเงิน'}</button></>}
-                {['optional','none'].includes(payment.slip_mode_snapshot)&&<button disabled={uploading||submitting} onClick={()=>{setPayment(null);setSlip(null);setPage('tracking');}}>ติดตามการตรวจสอบยอดเงิน (ไม่ส่งสลิป)</button>}
-                {<button disabled={uploading} onClick={()=>{setPayment(null);setSlip(null);setPage('tracking');}}>กลับไปติดตามออเดอร์</button>}
-                {pending && <button disabled={uploading||submitting} onClick={submitOrder}>ตรวจสอบสถานะออเดอร์</button>}
-              </> : <><p>{payment.payment_status==='reviewing'?'ส่งสลิปแล้ว รอร้านตรวจสอบ':payment.payment_status==='paid'?'ชำระเงินแล้ว':'สถานะ: '+payment.payment_status}</p><button onClick={()=>{setPayment(null);setSlip(null);setPage('tracking');}}>กลับไปติดตามออเดอร์</button></>}
-            </section>}
+
 
           </>
         ) : (
@@ -2488,6 +2542,10 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels,liveCat
  const activeOrder=eligible(selected)?selected:null;
  const qrKey=activeOrder?.payment_method==='promptpay'&&activeOrder.payment_status==='pending'?String(activeOrder.promptpay_snapshot||'')+'|'+activeOrder.total_amount:'';
  useEffect(()=>{let alive=true;setQrImage('');if(qrKey){const [phone,amount]=qrKey.split('|');Promise.resolve().then(()=>QRCode.toDataURL(promptpayPayload(phone,Number(amount)),{width:400,margin:4})).then(url=>{if(alive)setQrImage(url);}).catch(()=>{});}return()=>{alive=false;};},[qrKey]);
+ const counterQr=useRef(null);
+ useEffect(()=>{
+   if(newQr || qrImage) counterQr.current?.scrollIntoView({block:'center'});
+ },[newQr,qrImage,qrKey,qrSale?.order_id]);
  const [displayId]=useState(()=>crypto.randomUUID());
  const [displayOpen,setDisplayOpen]=useState(false);
  const [remoteError,setRemoteError]=useState('');
@@ -2591,7 +2649,7 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels,liveCat
   try{const {data,error}=await db.rpc('pos_cancel_qr_sale',{p_order:qrSale.order_id,p_shift:shift.id,p_reason:reason.trim(),p_verified_unpaid:true});if(error||data!==true)throw error||Error('ยกเลิกไม่สำเร็จ');setQrSale(null);setSelectedId('');setSaleResult(null);setPending(null);setCart([]);setBowlMeta({});setBowlNo(1);setSoupId('');setPosSpice('');setCash('');localStorage.removeItem(pendingKey);setPosMsg('ยกเลิกบิลและคืนสต็อกสำเร็จ');await refreshShift();await loadPendingBills(shift.id);}catch(e){setPosMsg('ตรวจสอบสถานะบิลก่อนดำเนินการต่อ: '+e.message);}finally{saleLock.current=false;setPosBusy(false);}
  }
  function change(id,delta){if(pending||posBusy)return;setCart(old=>old.map(x=>x.id===id?{...x,qty:x.qty+delta}:x).filter(x=>x.qty>0));}
- return <section className="panel"><h2>POS หน้าร้าน</h2><ContactFields rule={rule} details={details} setDetails={setDetails}/><p><strong>ผู้คิดเงิน: {cashierName}</strong></p><p>ขายหน้าร้านด้วยเงินสด หรือรับเงินสำหรับออเดอร์ออนไลน์เดิม</p>{error?<p role="alert">{error}</p>:!catalogReady||!features?<p>กำลังโหลด...</p>:!features?.pos_enabled&&!shift&&!pending?<p>เปิดระบบ POS ในเมนูตั้งค่าการขายก่อน แล้วกลับมาหน้านี้</p>:<><div style={{display:'grid',gap:12}}><section style={{border:'1px solid #ddd',padding:16,borderRadius:12}}><h3>กะผู้คิดเงิน</h3>{shift?<><p>เปิดกะ {new Date(shift.opened_at).toLocaleString('th-TH')}</p><p>ยอดเงินสด {cashSales.toFixed(2)} บาท · PromptPay {qrSales.toFixed(2)} บาท · {receipts.length} บิล</p><p>เงินสดที่ควรมี {(Number(shift.opening_cash)+cashSales).toFixed(2)} บาท (เฉพาะรายการที่รับผ่าน POS)</p><label>เงินสดนับจริง<input type="number" min="0" step="0.01" value={shiftCash} onChange={e=>setShiftCash(e.target.value)}/></label><button disabled={!!pending||!!serverBills.length||posBusy||shiftCash===''||Number(shiftCash)<0} onClick={()=>{if(window.confirm('ยืนยันปิดกะ?'))posAction('pos_close_shift',{p_shift:shift.id,p_cash:Number(shiftCash)});}}>ปิดกะ</button></>:<><label>เงินสดตั้งต้น<input type="number" min="0" step="0.01" value={shiftCash} onChange={e=>setShiftCash(e.target.value)}/></label><button disabled={!features?.pos_enabled||!!pending||posBusy||shiftCash===''||Number(shiftCash)<0} onClick={()=>posAction('pos_open_shift',{p_cash:Number(shiftCash)})}>เปิดกะ</button></>}<p role="status">{posMsg}</p>{shift&&<section><h3>บิล QR ค้างชำระ ({serverBills.length})</h3><button disabled={posBusy} onClick={()=>loadPendingBills(shift.id)}>โหลดบิลค้างใหม่</button>{billError&&<p role="alert">{billError}</p>}{serverBills.map(b=><div key={b.order_id}><span>{b.order_number} · {b.total_amount} บาท · {b.payment_status}</span><button disabled={posBusy||!!cart.length||!!(pending&&!pending.recovered)} onClick={()=>recoverBill(b)}>เรียกคืนบิล</button></div>)}</section>}</section>{features.weighted_sales&&<div><h3>หม่าล่า (สูงสุด {features.multiple_bowls?10:1} ถ้วยต่อบิล)</h3>{bowlLimitExceeded&&<p role="alert">ร้านเปิดขายครั้งละหนึ่งถ้วย กรุณาปรับรายการก่อนสร้างบิลใหม่</p>}<label>ถ้วยที่ <select aria-label="ถ้วยที่" disabled={!!pending||posBusy} value={bowlNo} onChange={e=>{const n=Number(e.target.value);setBowlNo(n);setSoupId(bowlMeta[n]?.soupId||'');setPosSpice(bowlMeta[n]?.spice||'');}}>{Array.from({length:features?.multiple_bowls?10:1},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label><select value={foodId} onChange={e=>{setFoodId(e.target.value);setGrams('');}}><option value="">เลือกวัตถุดิบ</option>{foods.map(f=><option key={f.id} value={f.id}>{f.name} — {f.price_per_100g} บาท/ขีด</option>)}</select><select value={grams} onChange={e=>setGrams(e.target.value)}><option value="">เลือกกรัม</option>{(food?.weight_options||[]).map(g=><option key={g} value={g}>{g} กรัม</option>)}</select><button disabled={!!pending||posBusy||!food||!Number(grams)||weighted.some(x=>(x.bowlNo||1)===bowlNo&&x.ingredientId===foodId)} onClick={()=>{add({id:'weight-'+bowlNo+'-'+food.id,bowlNo,ingredientId:food.id,grams:Number(grams),name:'ถ้วย '+bowlNo+' · '+food.name+' '+grams+' กรัม',cents:Math.round(Number(grams)*Number(food.price_per_100g))});setGrams('');}}>เพิ่มวัตถุดิบ</button><select hidden={!features?.choose_soup} value={soupId} onChange={e=>{setSoupId(e.target.value);setPosSpice('');patchMeta({soupId:e.target.value,spice:''});}}><option value="">เลือกน้ำซุป / แห้ง</option><option value="dry">แห้ง</option>{posSoups.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>{features?.choose_spice&&spiceChoice&&spiceChoice.spice_enabled!==false&&<select value={posSpice} onChange={e=>{setPosSpice(e.target.value);patchMeta({spice:e.target.value});}}><option value="">เลือกระดับเผ็ด</option>{spiceOptions.map(v=><option key={v}>{v}</option>)}</select>}<label hidden={!features?.food_notes}>หมายเหตุถ้วย<input maxLength={300} disabled={!!pending||posBusy} value={meta.note||''} onChange={e=>patchMeta({note:e.target.value})}/></label>{features?.is_enabled&&sauceCfg&&weighted.some(x=>(x.bowlNo||1)===bowlNo)&&<fieldset disabled={!!pending||posBusy}><legend>น้ำจิ้มถ้วย {bowlNo}</legend>{cups(bowlNo).map((c,i)=><div key={i}><select value={c.type==='custom'?'custom':String(c.recipe_id)} onChange={e=>patchMeta({sauces:cups(bowlNo).map((v,j)=>j!==i?v:e.target.value==='custom'?{type:'custom',ingredients:[]}:{type:'recipe',recipe_id:Number(e.target.value)})})}><option value="custom">ปรุงเอง</option>{recipes.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>{c.type==='custom'&&parts.map(r=><label key={r.id}>{r.name}<input type="number" min="0" max={r.max_spoons} step="1" value={c.ingredients.find(p=>String(p.ingredient_id)===String(r.id))?.spoons||0} onChange={e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<0||v>Number(r.max_spoons))return;patchMeta({sauces:cups(bowlNo).map((x,j)=>j!==i?x:{...x,ingredients:[...x.ingredients.filter(p=>String(p.ingredient_id)!==String(r.id)),...(v?[{ingredient_id:r.id,spoons:v}]:[])]})});}}/></label>)}<button type="button" onClick={()=>patchMeta({sauces:cups(bowlNo).filter((_,j)=>j!==i)})}>ลบน้ำจิ้ม</button></div>)}<button type="button" disabled={allCups.length>=Number(sauceCfg.max_cups)} onClick={()=>patchMeta({sauces:[...cups(bowlNo),recipes.length?{type:'recipe',recipe_id:recipes[0].id}:{type:'custom',ingredients:[]}]})}>เพิ่มน้ำจิ้ม</button></fieldset>}</div>}{features.product_sales&&(features.product_only||features.mixed_sales)&&<div><h3>สินค้าทั่วไป</h3>{items.map(x=><button type="button" key={x.id} disabled={x.sold_out} onClick={()=>add({id:x.id,name:x.name+' / '+x.unit_name,cents:Math.round(Number(x.price)*100)})}>{x.name} {Number(x.price).toFixed(2)} บาท</button>)}</div>}{features?.customer_display?<button type="button" className="primary" onClick={openDisplay}>เปิดจอแสดงผลลูกค้า</button>:<p>เปิดหน้าจอแสดงผลลูกค้าในเมนูตั้งค่าการขายก่อน</p>}{displayOpen&&features?.customer_display&&features?.pos_enabled&&<div style={{padding:12,border:'1px solid #ddd',borderRadius:8}}><strong>เชื่อมจอลูกค้าอีกเครื่อง</strong><p>เปิดลิงก์นี้บนแท็บเล็ตลูกค้าเท่านั้น ไม่เผยแพร่สู่สาธารณะ</p><input readOnly value={displayLink()} style={{width:'100%'}}/><button type="button" onClick={()=>navigator.clipboard.writeText(displayLink()).catch(()=>setRemoteError('คัดลอกไม่สำเร็จ ให้คัดลอกจากช่องลิงก์'))}>คัดลอกลิงก์</button><button type="button" onClick={()=>setDisplayOpen(false)}>หยุดส่งข้อมูล</button>{remoteError&&<p role="alert">{remoteError}</p>}</div>}<PosReceiptHistory latestOrderId={saleResult?.order_id} features={features} db={db} printConfig={printConfig}/><h3>เรียกออเดอร์ออนไลน์</h3>{onlineError&&<p role="alert">{onlineError}</p>}<select value={selectedId} onChange={e=>{setSelectedId(e.target.value);setQrImage('');setReceived('');}}><option value="">กลับไปแสดงตะกร้า</option>{online.filter(o=>eligible(o)&&o.payment_status!=='paid'||o.id===selectedId).map(o=><option key={o.id} value={o.id}>{o.order_number} — {Number(o.total_amount).toFixed(2)} บาท</option>)}</select>{selectedId&&<div><p>{activeOrder?activeOrder.order_number+' · '+activeOrder.payment_status:'ออเดอร์ไม่พร้อมแสดง'}</p>{qrKey&&(qrImage?<img src={qrImage} alt="QR PromptPay" width="220"/>:<p>ยังสร้าง QR ไม่ได้ ตรวจสอบบัญชีพร้อมเพย์ของออเดอร์</p>)}{activeOrder&&shift&&activeOrder.order_status==='pending'&&((activeOrder.payment_method==='cash'&&activeOrder.payment_status==='pending')||(activeOrder.payment_method==='promptpay'&&((activeOrder.payment_status==='reviewing'&&activeOrder.slip_url)||(activeOrder.payment_status==='pending'&&['optional','none'].includes(activeOrder.slip_mode_snapshot)))))&&<div>{activeOrder.payment_method==='cash'?<><label>เงินสดรับจริง<input type="number" min="0" step="0.01" value={received} onChange={e=>setReceived(e.target.value)}/></label><p>เงินทอน {Math.max(0,Number(received)-Number(activeOrder.total_amount)).toFixed(2)} บาท</p></>:<p>ตรวจสอบยอดเข้าบัญชีจริง และสลิปถ้ามี ก่อนยืนยัน</p>}<button className="primary" disabled={!!pending||posBusy||(activeOrder.payment_method==='cash'&&(received===''||Number(received)<Number(activeOrder.total_amount)))} onClick={()=>{if(window.confirm('ยืนยันว่าได้รับเงินจริงสำหรับ '+activeOrder.order_number+' แล้ว?'))posAction('pos_collect_order',{p_order:activeOrder.id,p_shift:shift.id,p_received:activeOrder.payment_method==='cash'?Number(received):null});}}>ยืนยันรับเงินจริง</button></div>}{!shift&&<p>เปิดกะก่อนรับเงิน</p>}<p>PromptPay ใช้เงื่อนไขสลิปของออเดอร์ ระบบไม่ตรวจยอดธนาคารอัตโนมัติ</p></div>}<h3>ตะกร้า</h3><label hidden={!features?.coupons_enabled||!features?.promotions_enabled}>รหัสคูปอง POS (คั่นหลายรหัสด้วย ,)<input maxLength={200} autoComplete="off" value={posPromotionCode} disabled={!!pending||posBusy} onChange={e=>setPosPromotionCode(e.target.value.toUpperCase())} placeholder="กรอกรหัสคูปอง"/></label><p>รูปแบบที่เปิด: {features.weighted_sales?'ชั่งน้ำหนัก · ':''}{features.product_sales&&features.product_only?'สินค้าอย่างเดียว · ':''}{features.product_sales&&features.weighted_sales&&features.mixed_sales?'ขายผสม':''}</p>{cart.map(x=><div key={x.id} style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><span>{x.name} × {x.qty} = {money(x.cents*x.qty)} บาท</span><button type="button" onClick={()=>change(x.id,-1)}>−</button>{cartKind(x)==='product'&&<button type="button" onClick={()=>change(x.id,1)}>+</button>}</div>)}<p>น้ำจิ้ม {money(sauceCents)} บาท</p>{!validBowls&&<p>ตรวจสอบน้ำซุป ความเผ็ด และน้ำจิ้มทุกถ้วย</p>}{posPromotionBusy&&<p role="status">กำลังตรวจสอบโปรโมชั่น…</p>}{!posPromotionBusy&&posPromotionCode.trim()&&posPromotionQuote?.valid!==true&&<p role="alert">{posPromotionQuote?.message||'คูปองใช้ไม่ได้'}</p>}{posPromotionQuote?.valid===true&&posPromotionQuote.promotion_id&&<><p>{posPromotionQuote.name} · {posPromotionQuote.code}</p>{(posPromotionQuote.applied_promotions||[]).map(p=><small key={p.promotion_id} style={{display:'block'}}>{p.name} ({p.code}) ลด {money(Number(p.discount_amount)*100)} บาท</small>)}{(posPromotionQuote.gifts||[]).map(g=><p key={g.product_id}>ของแถม: {items.find(x=>x.id===g.product_id)?.name||'สินค้า'} × {g.quantity}</p>)}<p>ยอดก่อนส่วนลด {money(Number(posPromotionQuote.subtotal_amount)*100)} บาท · ส่วนลด −{money(Number(posPromotionQuote.discount_amount)*100)} บาท</p></>}<h2>รวมสุทธิ {money(posNetTotal)} บาท</h2><label>เงินสดที่รับ<input type="number" min="0" step="0.01" value={cash} onChange={e=>setCash(e.target.value)}/></label><p>{cash!==''&&Number.isFinite(paid)&&paid>=0?(paid>=posNetTotal?'เงินทอน '+money(paid-posNetTotal):'ขาดอีก '+money(posNetTotal-paid)):'กรอกเงินสดเพื่อคำนวณ'} บาท</p>{pending?<div><p>มีบิลที่ยังไม่ยืนยันผล ห้ามรับเงินซ้ำ</p><button disabled={posBusy||!!pending?.recovered} onClick={()=>submitSale()}>ตรวจสอบ / ส่งบิลเดิมอีกครั้ง</button></div>:<button className="primary" hidden={!features?.cash_enabled} disabled={posBusy||!shift||!!selectedId||!cart.length||!validWeights||!allowedCart(cart)||cash===''||!Number.isFinite(paid)||paid<posNetTotal||posPromotionBusy||(posPromotionCode.trim()&&posPromotionQuote?.valid!==true)||!validBowls} onClick={()=>submitSale()}>บันทึกขายเงินสดจริง</button>}{!pending&&<button className="primary" hidden={!canCreateQr} disabled={posBusy||!shift||!!selectedId||!cart.length||!validWeights||!allowedCart(cart)||!validBowls||posPromotionBusy||(posPromotionCode.trim()&&posPromotionQuote?.valid!==true)||saleTotal<=0} onClick={()=>submitSale('promptpay')}>สร้าง QR PromptPay</button>}{qrSale&&<section><h3>บิล {qrSale.order_number} · {qrSale.total_amount} บาท</h3>{qrSale.payment_status==='paid'?<p>รับเงินแล้ว</p>:<>{newQr?<img src={newQr} width="240" alt="QR PromptPay"/>:<p>ไม่สามารถสร้าง QR ได้</p>}<p>{qrSale.payment_status==='reviewing'?'แนบสลิปแล้ว — ตรวจสอบเงินเข้าจริง':qrSale.slip_mode==='required'?'ต้องแนบสลิปก่อนยืนยัน':'ตรวจสอบเงินเข้าจริงก่อนยืนยัน'}</p>{qrSale.slip_mode!=='none'&&['pending','reviewing','rejected'].includes(qrSale.payment_status)&&<label>{qrSale.payment_status==='pending'?'แนบสลิป':'เปลี่ยนสลิป'} {qrSale.slip_mode==='required'?'(บังคับ)':'(ไม่บังคับ)'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={posBusy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';attachPosSlip(file);}}/></label>}<button disabled={posBusy||!pending||(qrSale.slip_mode==='required'&&qrSale.payment_status!=='reviewing')} onClick={confirmQr}>ยืนยันรับเงินเข้าจริง</button><button type="button" disabled={posBusy||!pending||qrSale.payment_status!=='pending'} onClick={cancelQr}>ยกเลิกบิลและคืนสต็อก</button></>}</section>}{saleResult&&<p role="status">ขายสำเร็จ {saleResult.order_number} ยอด {saleResult.total_amount} บาท</p>}{!validWeights&&<p>บิลพักแบบน้ำหนักรวมเดิมต้องล้างและเลือกวัตถุดิบใหม่</p>}<label hidden={!features?.hold_bills}>ชื่อบิลพัก (ไม่บังคับ)<input value={billName} maxLength={80} onChange={e=>setBillName(e.target.value)} placeholder="เช่น ลูกค้า 1"/></label>{storageError&&<p role="alert">{storageError}</p>}<button hidden={!features?.hold_bills} type="button" disabled={!!pending||posBusy||!cart.length||held.length>=100} onClick={holdBill}>พักบิล</button><h3>บิลพัก ({held.length})</h3>{held.map((h,i)=><div key={h.id} style={{border:'1px solid #ddd',padding:12,borderRadius:8}}><strong>{h.name||'บิลพัก'} {i+1}</strong><p>ผู้พักบิล: {h.cashierName||'ไม่ได้บันทึกชื่อ'}</p><p>{h.createdAt?new Date(h.createdAt).toLocaleString('th-TH'):''} · {money(h.cart.reduce((a,x)=>a+x.cents*x.qty,0)+(h.sauceCents||0))} บาท</p><button type="button" disabled={!!pending||posBusy||cart.length>0} onClick={()=>restoreBill(h)}>เรียกกลับ</button><button type="button" onClick={()=>{if(window.confirm('ลบบิลพักนี้?'))saveHeld(held.filter(x=>x.id!==h.id));}}>ลบบิลพัก</button></div>)}<button type="button" disabled={!!pending||posBusy} onClick={clearDraft}>ล้างตะกร้า</button><p>บิลพักเก็บในเบราว์เซอร์เครื่องนี้แยกตามบัญชี ไม่ซิงค์ข้ามเครื่อง ตะกร้าที่ไม่ได้พักจะหายเมื่อรีเฟรช</p></div></>}</section>;
+ return <section className="panel"><h2>POS หน้าร้าน</h2><ContactFields rule={rule} details={details} setDetails={setDetails}/><p><strong>ผู้คิดเงิน: {cashierName}</strong></p><p>ขายหน้าร้านด้วยเงินสด หรือรับเงินสำหรับออเดอร์ออนไลน์เดิม</p>{error?<p role="alert">{error}</p>:!catalogReady||!features?<p>กำลังโหลด...</p>:!features?.pos_enabled&&!shift&&!pending?<p>เปิดระบบ POS ในเมนูตั้งค่าการขายก่อน แล้วกลับมาหน้านี้</p>:<><div style={{display:'grid',gap:12}}><section style={{border:'1px solid #ddd',padding:16,borderRadius:12}}><h3>กะผู้คิดเงิน</h3>{shift?<><p>เปิดกะ {new Date(shift.opened_at).toLocaleString('th-TH')}</p><p>ยอดเงินสด {cashSales.toFixed(2)} บาท · PromptPay {qrSales.toFixed(2)} บาท · {receipts.length} บิล</p><p>เงินสดที่ควรมี {(Number(shift.opening_cash)+cashSales).toFixed(2)} บาท (เฉพาะรายการที่รับผ่าน POS)</p><label>เงินสดนับจริง<input type="number" min="0" step="0.01" value={shiftCash} onChange={e=>setShiftCash(e.target.value)}/></label><button disabled={!!pending||!!serverBills.length||posBusy||shiftCash===''||Number(shiftCash)<0} onClick={()=>{if(window.confirm('ยืนยันปิดกะ?'))posAction('pos_close_shift',{p_shift:shift.id,p_cash:Number(shiftCash)});}}>ปิดกะ</button></>:<><label>เงินสดตั้งต้น<input type="number" min="0" step="0.01" value={shiftCash} onChange={e=>setShiftCash(e.target.value)}/></label><button disabled={!features?.pos_enabled||!!pending||posBusy||shiftCash===''||Number(shiftCash)<0} onClick={()=>posAction('pos_open_shift',{p_cash:Number(shiftCash)})}>เปิดกะ</button></>}<p role="status">{posMsg}</p>{shift&&<section><h3>บิล QR ค้างชำระ ({serverBills.length})</h3><button disabled={posBusy} onClick={()=>loadPendingBills(shift.id)}>โหลดบิลค้างใหม่</button>{billError&&<p role="alert">{billError}</p>}{serverBills.map(b=><div key={b.order_id}><span>{b.order_number} · {b.total_amount} บาท · {b.payment_status}</span><button disabled={posBusy||!!cart.length||!!(pending&&!pending.recovered)} onClick={()=>recoverBill(b)}>เรียกคืนบิล</button></div>)}</section>}</section>{features.weighted_sales&&<div><h3>หม่าล่า (สูงสุด {features.multiple_bowls?10:1} ถ้วยต่อบิล)</h3>{bowlLimitExceeded&&<p role="alert">ร้านเปิดขายครั้งละหนึ่งถ้วย กรุณาปรับรายการก่อนสร้างบิลใหม่</p>}<label>ถ้วยที่ <select aria-label="ถ้วยที่" disabled={!!pending||posBusy} value={bowlNo} onChange={e=>{const n=Number(e.target.value);setBowlNo(n);setSoupId(bowlMeta[n]?.soupId||'');setPosSpice(bowlMeta[n]?.spice||'');}}>{Array.from({length:features?.multiple_bowls?10:1},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label><select value={foodId} onChange={e=>{setFoodId(e.target.value);setGrams('');}}><option value="">เลือกวัตถุดิบ</option>{foods.map(f=><option key={f.id} value={f.id}>{f.name} — {f.price_per_100g} บาท/ขีด</option>)}</select><select value={grams} onChange={e=>setGrams(e.target.value)}><option value="">เลือกกรัม</option>{(food?.weight_options||[]).map(g=><option key={g} value={g}>{g} กรัม</option>)}</select><button disabled={!!pending||posBusy||!food||!Number(grams)||weighted.some(x=>(x.bowlNo||1)===bowlNo&&x.ingredientId===foodId)} onClick={()=>{add({id:'weight-'+bowlNo+'-'+food.id,bowlNo,ingredientId:food.id,grams:Number(grams),name:'ถ้วย '+bowlNo+' · '+food.name+' '+grams+' กรัม',cents:Math.round(Number(grams)*Number(food.price_per_100g))});setGrams('');}}>เพิ่มวัตถุดิบ</button><select hidden={!features?.choose_soup} value={soupId} onChange={e=>{setSoupId(e.target.value);setPosSpice('');patchMeta({soupId:e.target.value,spice:''});}}><option value="">เลือกน้ำซุป / แห้ง</option><option value="dry">แห้ง</option>{posSoups.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select>{features?.choose_spice&&spiceChoice&&spiceChoice.spice_enabled!==false&&<select value={posSpice} onChange={e=>{setPosSpice(e.target.value);patchMeta({spice:e.target.value});}}><option value="">เลือกระดับเผ็ด</option>{spiceOptions.map(v=><option key={v}>{v}</option>)}</select>}<label hidden={!features?.food_notes}>หมายเหตุถ้วย<input maxLength={300} disabled={!!pending||posBusy} value={meta.note||''} onChange={e=>patchMeta({note:e.target.value})}/></label>{features?.is_enabled&&sauceCfg&&weighted.some(x=>(x.bowlNo||1)===bowlNo)&&<fieldset disabled={!!pending||posBusy}><legend>น้ำจิ้มถ้วย {bowlNo}</legend>{cups(bowlNo).map((c,i)=><div key={i}><select value={c.type==='custom'?'custom':String(c.recipe_id)} onChange={e=>patchMeta({sauces:cups(bowlNo).map((v,j)=>j!==i?v:e.target.value==='custom'?{type:'custom',ingredients:[]}:{type:'recipe',recipe_id:Number(e.target.value)})})}><option value="custom">ปรุงเอง</option>{recipes.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select>{c.type==='custom'&&parts.map(r=><label key={r.id}>{r.name}<input type="number" min="0" max={r.max_spoons} step="1" value={c.ingredients.find(p=>String(p.ingredient_id)===String(r.id))?.spoons||0} onChange={e=>{const v=Number(e.target.value);if(!Number.isInteger(v)||v<0||v>Number(r.max_spoons))return;patchMeta({sauces:cups(bowlNo).map((x,j)=>j!==i?x:{...x,ingredients:[...x.ingredients.filter(p=>String(p.ingredient_id)!==String(r.id)),...(v?[{ingredient_id:r.id,spoons:v}]:[])]})});}}/></label>)}<button type="button" onClick={()=>patchMeta({sauces:cups(bowlNo).filter((_,j)=>j!==i)})}>ลบน้ำจิ้ม</button></div>)}<button type="button" disabled={allCups.length>=Number(sauceCfg.max_cups)} onClick={()=>patchMeta({sauces:[...cups(bowlNo),recipes.length?{type:'recipe',recipe_id:recipes[0].id}:{type:'custom',ingredients:[]}]})}>เพิ่มน้ำจิ้ม</button></fieldset>}</div>}{features.product_sales&&(features.product_only||features.mixed_sales)&&<div><h3>สินค้าทั่วไป</h3>{items.map(x=><button type="button" key={x.id} disabled={x.sold_out} onClick={()=>add({id:x.id,name:x.name+' / '+x.unit_name,cents:Math.round(Number(x.price)*100)})}>{x.name} {Number(x.price).toFixed(2)} บาท</button>)}</div>}{features?.customer_display?<button type="button" className="primary" onClick={openDisplay}>เปิดจอแสดงผลลูกค้า</button>:<p>เปิดหน้าจอแสดงผลลูกค้าในเมนูตั้งค่าการขายก่อน</p>}{displayOpen&&features?.customer_display&&features?.pos_enabled&&<div style={{padding:12,border:'1px solid #ddd',borderRadius:8}}><strong>เชื่อมจอลูกค้าอีกเครื่อง</strong><p>เปิดลิงก์นี้บนแท็บเล็ตลูกค้าเท่านั้น ไม่เผยแพร่สู่สาธารณะ</p><input readOnly value={displayLink()} style={{width:'100%'}}/><button type="button" onClick={()=>navigator.clipboard.writeText(displayLink()).catch(()=>setRemoteError('คัดลอกไม่สำเร็จ ให้คัดลอกจากช่องลิงก์'))}>คัดลอกลิงก์</button><button type="button" onClick={()=>setDisplayOpen(false)}>หยุดส่งข้อมูล</button>{remoteError&&<p role="alert">{remoteError}</p>}</div>}<PosReceiptHistory latestOrderId={saleResult?.order_id} features={features} db={db} printConfig={printConfig}/><h3>เรียกออเดอร์ออนไลน์</h3>{onlineError&&<p role="alert">{onlineError}</p>}<select value={selectedId} onChange={e=>{setSelectedId(e.target.value);setQrImage('');setReceived('');}}><option value="">กลับไปแสดงตะกร้า</option>{online.filter(o=>eligible(o)&&o.payment_status!=='paid'||o.id===selectedId).map(o=><option key={o.id} value={o.id}>{o.order_number} — {Number(o.total_amount).toFixed(2)} บาท</option>)}</select>{selectedId&&<div><p>{activeOrder?activeOrder.order_number+' · '+Number(activeOrder.total_amount).toFixed(2)+' บาท · '+activeOrder.payment_status:'ออเดอร์ไม่พร้อมแสดง'}</p>{qrKey&&(qrImage?<img ref={counterQr} style={{maxWidth:"100%"}} src={qrImage} alt="QR PromptPay" width="220"/>:<p>ยังโหลด QR ไม่ได้ กรุณาตรวจสอบข้อมูลรับเงินของบิลนี้</p>)}{activeOrder&&shift&&activeOrder.order_status==='pending'&&((activeOrder.payment_method==='cash'&&activeOrder.payment_status==='pending')||(activeOrder.payment_method==='promptpay'&&((activeOrder.payment_status==='reviewing'&&activeOrder.slip_url)||(activeOrder.payment_status==='pending'&&['optional','none'].includes(activeOrder.slip_mode_snapshot)))))&&<div>{activeOrder.payment_method==='cash'?<><label>เงินสดรับจริง<input type="number" min="0" step="0.01" value={received} onChange={e=>setReceived(e.target.value)}/></label><p>เงินทอน {Math.max(0,Number(received)-Number(activeOrder.total_amount)).toFixed(2)} บาท</p></>:<p>ตรวจสอบยอดเข้าบัญชีจริง และสลิปถ้ามี ก่อนยืนยัน</p>}<button className="primary" disabled={!!pending||posBusy||(activeOrder.payment_method==='cash'&&(received===''||Number(received)<Number(activeOrder.total_amount)))} onClick={()=>{if(window.confirm('ยืนยันว่าได้รับเงินจริงสำหรับ '+activeOrder.order_number+' แล้ว?'))posAction('pos_collect_order',{p_order:activeOrder.id,p_shift:shift.id,p_received:activeOrder.payment_method==='cash'?Number(received):null});}}>ยืนยันรับเงินจริง</button></div>}{!shift&&<p>เปิดกะก่อนรับเงิน</p>}<p>PromptPay ใช้เงื่อนไขสลิปของออเดอร์ ระบบไม่ตรวจยอดธนาคารอัตโนมัติ</p></div>}<h3>ตะกร้า</h3><label hidden={!features?.coupons_enabled||!features?.promotions_enabled}>รหัสคูปอง POS (คั่นหลายรหัสด้วย ,)<input maxLength={200} autoComplete="off" value={posPromotionCode} disabled={!!pending||posBusy} onChange={e=>setPosPromotionCode(e.target.value.toUpperCase())} placeholder="กรอกรหัสคูปอง"/></label><p>รูปแบบที่เปิด: {features.weighted_sales?'ชั่งน้ำหนัก · ':''}{features.product_sales&&features.product_only?'สินค้าอย่างเดียว · ':''}{features.product_sales&&features.weighted_sales&&features.mixed_sales?'ขายผสม':''}</p>{cart.map(x=><div key={x.id} style={{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}}><span>{x.name} × {x.qty} = {money(x.cents*x.qty)} บาท</span><button type="button" onClick={()=>change(x.id,-1)}>−</button>{cartKind(x)==='product'&&<button type="button" onClick={()=>change(x.id,1)}>+</button>}</div>)}<p>น้ำจิ้ม {money(sauceCents)} บาท</p>{!validBowls&&<p>ตรวจสอบน้ำซุป ความเผ็ด และน้ำจิ้มทุกถ้วย</p>}{posPromotionBusy&&<p role="status">กำลังตรวจสอบโปรโมชั่น…</p>}{!posPromotionBusy&&posPromotionCode.trim()&&posPromotionQuote?.valid!==true&&<p role="alert">{posPromotionQuote?.message||'คูปองใช้ไม่ได้'}</p>}{posPromotionQuote?.valid===true&&posPromotionQuote.promotion_id&&<><p>{posPromotionQuote.name} · {posPromotionQuote.code}</p>{(posPromotionQuote.applied_promotions||[]).map(p=><small key={p.promotion_id} style={{display:'block'}}>{p.name} ({p.code}) ลด {money(Number(p.discount_amount)*100)} บาท</small>)}{(posPromotionQuote.gifts||[]).map(g=><p key={g.product_id}>ของแถม: {items.find(x=>x.id===g.product_id)?.name||'สินค้า'} × {g.quantity}</p>)}<p>ยอดก่อนส่วนลด {money(Number(posPromotionQuote.subtotal_amount)*100)} บาท · ส่วนลด −{money(Number(posPromotionQuote.discount_amount)*100)} บาท</p></>}<h2>รวมสุทธิ {money(posNetTotal)} บาท</h2><label>เงินสดที่รับ<input type="number" min="0" step="0.01" value={cash} onChange={e=>setCash(e.target.value)}/></label><p>{cash!==''&&Number.isFinite(paid)&&paid>=0?(paid>=posNetTotal?'เงินทอน '+money(paid-posNetTotal):'ขาดอีก '+money(posNetTotal-paid)):'กรอกเงินสดเพื่อคำนวณ'} บาท</p>{pending?<div><p>มีบิลที่ยังไม่ยืนยันผล ห้ามรับเงินซ้ำ</p><button disabled={posBusy||!!pending?.recovered} onClick={()=>submitSale()}>ตรวจสอบ / ส่งบิลเดิมอีกครั้ง</button></div>:<button className="primary" hidden={!features?.cash_enabled} disabled={posBusy||!shift||!!selectedId||!cart.length||!validWeights||!allowedCart(cart)||cash===''||!Number.isFinite(paid)||paid<posNetTotal||posPromotionBusy||(posPromotionCode.trim()&&posPromotionQuote?.valid!==true)||!validBowls} onClick={()=>submitSale()}>บันทึกขายเงินสดจริง</button>}{!pending&&<button className="primary" hidden={!canCreateQr} disabled={posBusy||!shift||!!selectedId||!cart.length||!validWeights||!allowedCart(cart)||!validBowls||posPromotionBusy||(posPromotionCode.trim()&&posPromotionQuote?.valid!==true)||saleTotal<=0} onClick={()=>submitSale('promptpay')}>สร้าง QR PromptPay</button>}{qrSale&&<section><h3>บิล {qrSale.order_number} · {Number(qrSale.total_amount).toFixed(2)} บาท</h3>{qrSale.payment_status==='paid'?<p>รับเงินแล้ว</p>:<>{newQr?<img ref={counterQr} style={{maxWidth:"100%"}} src={newQr} width="240" alt="QR PromptPay"/>:<p>ไม่สามารถสร้าง QR ได้</p>}<p>{qrSale.payment_status==='reviewing'?'แนบสลิปแล้ว — ตรวจสอบเงินเข้าจริง':qrSale.slip_mode==='required'?'ต้องแนบสลิปก่อนยืนยัน':'ตรวจสอบเงินเข้าจริงก่อนยืนยัน'}</p>{qrSale.slip_mode!=='none'&&['pending','reviewing','rejected'].includes(qrSale.payment_status)&&<label>{qrSale.payment_status==='pending'?'แนบสลิป':'เปลี่ยนสลิป'} {qrSale.slip_mode==='required'?'(บังคับ)':'(ไม่บังคับ)'}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={posBusy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';attachPosSlip(file);}}/></label>}<button disabled={posBusy||!pending||(qrSale.slip_mode==='required'&&qrSale.payment_status!=='reviewing')} onClick={confirmQr}>ยืนยันรับเงินเข้าจริง</button><button type="button" disabled={posBusy||!pending||qrSale.payment_status!=='pending'} onClick={cancelQr}>ยกเลิกบิลและคืนสต็อก</button></>}</section>}{saleResult&&<p role="status">ขายสำเร็จ {saleResult.order_number} ยอด {saleResult.total_amount} บาท</p>}{!validWeights&&<p>บิลพักแบบน้ำหนักรวมเดิมต้องล้างและเลือกวัตถุดิบใหม่</p>}<label hidden={!features?.hold_bills}>ชื่อบิลพัก (ไม่บังคับ)<input value={billName} maxLength={80} onChange={e=>setBillName(e.target.value)} placeholder="เช่น ลูกค้า 1"/></label>{storageError&&<p role="alert">{storageError}</p>}<button hidden={!features?.hold_bills} type="button" disabled={!!pending||posBusy||!cart.length||held.length>=100} onClick={holdBill}>พักบิล</button><h3>บิลพัก ({held.length})</h3>{held.map((h,i)=><div key={h.id} style={{border:'1px solid #ddd',padding:12,borderRadius:8}}><strong>{h.name||'บิลพัก'} {i+1}</strong><p>ผู้พักบิล: {h.cashierName||'ไม่ได้บันทึกชื่อ'}</p><p>{h.createdAt?new Date(h.createdAt).toLocaleString('th-TH'):''} · {money(h.cart.reduce((a,x)=>a+x.cents*x.qty,0)+(h.sauceCents||0))} บาท</p><button type="button" disabled={!!pending||posBusy||cart.length>0} onClick={()=>restoreBill(h)}>เรียกกลับ</button><button type="button" onClick={()=>{if(window.confirm('ลบบิลพักนี้?'))saveHeld(held.filter(x=>x.id!==h.id));}}>ลบบิลพัก</button></div>)}<button type="button" disabled={!!pending||posBusy} onClick={clearDraft}>ล้างตะกร้า</button><p>บิลพักเก็บในเบราว์เซอร์เครื่องนี้แยกตามบัญชี ไม่ซิงค์ข้ามเครื่อง ตะกร้าที่ไม่ได้พักจะหายเมื่อรีเฟรช</p></div></>}</section>;
 }
 
 const signageDefaults={layout:'split',name:'MALA TANG',welcome:'ยินดีต้อนรับ',thanks:'ขอบคุณที่ใช้บริการ',color:'#a71920',logo:'',ticker:'',seconds:10,auto:true,details:true,cashier:true,ratio:'auto',fit:'contain',imageScale:100,adQrSize:20,adQrPosition:'bottom-right',payQrSize:340,logoSize:64,fontScale:100,totalSize:90,logoPosition:'left',textPosition:'center',adQrLabel:'สแกนเพื่อดูเพิ่มเติม',ads:[]};
@@ -2615,9 +2673,11 @@ function SignageSettings(){
 function PosCustomerDisplay(){
  const features=useShopFeatures(db);
  const id=new URLSearchParams(window.location.search).get('pos-display');
+ // A delayed cross-device poll must not overwrite a newer frame from this POS.
+ const lastLocal=useRef(0);
  const [bill,setBill]=useState(null),[last,setLast]=useState(0),[now,setNow]=useState(Date.now()),[cfg,setCfg]=useState(signageDefaults),[idx,setIdx]=useState(0),[adQr,setAdQr]=useState(''),[paidAt,setPaidAt]=useState(0);
- useEffect(()=>{if(!/^[0-9a-f-]{36}$/i.test(id||'')||!window.BroadcastChannel)return;const channel=new BroadcastChannel('mala-pos-'+id);channel.onmessage=e=>{const v=e.data;if(v&&Array.isArray(v.items)&&Number.isFinite(v.total)){setBill(v);setLast(Date.now());}};channel.postMessage({ready:true});const t=setInterval(()=>setNow(Date.now()),500);return()=>{clearInterval(t);channel.close();};},[id]);
- useEffect(()=>{if(!db||!/^[0-9a-f-]{36}$/i.test(id||''))return;let alive=true,busy=false;async function poll(){if(busy)return;busy=true;try{const {data,error}=await db.rpc('read_pos_display',{p_id:id});if(alive&&!error&&data&&Array.isArray(data.items)&&Number.isFinite(data.total)){setBill(data);setLast(Date.now());}}catch{}finally{busy=false;}}poll();const t=setInterval(poll,2000);const clock=setInterval(()=>setNow(Date.now()),500);return()=>{alive=false;clearInterval(t);clearInterval(clock);};},[id]);
+ useEffect(()=>{if(!/^[0-9a-f-]{36}$/i.test(id||'')||!window.BroadcastChannel)return;const channel=new BroadcastChannel('mala-pos-'+id);channel.onmessage=e=>{const v=e.data;if(v&&Array.isArray(v.items)&&Number.isFinite(v.total)){lastLocal.current=Date.now();setBill(v);setLast(Date.now());}};channel.postMessage({ready:true});const t=setInterval(()=>setNow(Date.now()),500);return()=>{clearInterval(t);channel.close();};},[id]);
+ useEffect(()=>{if(!db||!/^[0-9a-f-]{36}$/i.test(id||''))return;let alive=true,busy=false;async function poll(){if(busy)return;busy=true;try{const {data,error}=await db.rpc('read_pos_display',{p_id:id});if(alive&&Date.now()-lastLocal.current>3000&&!error&&data&&Array.isArray(data.items)&&Number.isFinite(data.total)){setBill(data);setLast(Date.now());}}catch{}finally{busy=false;}}poll();const t=setInterval(poll,2000);const clock=setInterval(()=>setNow(Date.now()),500);return()=>{alive=false;clearInterval(t);clearInterval(clock);};},[id]);
  useEffect(()=>{
    let alive=true;
    async function load(){
@@ -2634,8 +2694,13 @@ function PosCustomerDisplay(){
  useEffect(()=>{const t=setTimeout(()=>setIdx(i=>i+1),Math.max(3,Math.min(60,Number(ad?.duration)||10))*1000);return()=>clearTimeout(t);},[idx,ad?.url,ad?.duration]);
  useEffect(()=>{let alive=true;setAdQr('');if(ad?.qr&&safeMedia(ad.link))QRCode.toDataURL(safeMedia(ad.link),{width:180,margin:4}).then(v=>{if(alive)setAdQr(v);}).catch(()=>{});return()=>{alive=false;};},[ad?.link,ad?.qr]);
  const live=bill&&now-last<5000,success=live&&bill.online&&bill.status==='paid',idle=!live||(!bill.orderNumber&&!bill.items.length)||(success&&cfg.auto&&paidAt&&now-paidAt>=cfg.seconds*1000),fmt=n=>(Number(n)/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}),light=cfg.layout==='light',color=/^#[0-9a-f]{6}$/i.test(cfg.color)?cfg.color:'#a71920';
+ const showingQr=!idle && bill.status==='pending' && features?.qr_enabled && features?.display_qr && !!bill.qr;
+ const displayPayment=useRef(null);
+ useEffect(()=>{
+   if(showingQr) displayPayment.current?.scrollIntoView({block:'nearest'});
+ },[showingQr,bill?.orderNumber,cfg.payQrSize,cfg.layout]);
  if(!features?.pos_enabled||!features?.customer_display)return <main><h1>จอแสดงผลลูกค้าปิดอยู่</h1></main>;
- return <main style={{minHeight:'100vh',fontSize:cfg.fontScale+'%',maxWidth:cfg.ratio==='auto'?'100%':`min(100%, calc(100vh * ${cfg.ratio}))`,margin:'auto',background:light?'#fff':'#171717',color:light?'#222':'#fff',padding:'clamp(16px,3vw,40px)',boxSizing:'border-box'}}><header style={{display:'flex',alignItems:'center',gap:16,justifyContent:cfg.logoPosition==='center'?'center':cfg.logoPosition==='right'?'flex-end':'flex-start',flexDirection:cfg.logoPosition==='right'?'row-reverse':'row',background:color,color:'#fff',padding:16,borderRadius:12}}>{safeMedia(cfg.logo)&&<img src={safeMedia(cfg.logo)} alt="โลโก้" width={cfg.logoSize}/>}<h1>{cfg.name}</h1><button type="button" onClick={()=>document.fullscreenElement?document.exitFullscreen?.():document.documentElement.requestFullscreen?.().catch(()=>{})}>เต็มจอ</button></header>{idle?<section style={{textAlign:cfg.textPosition}}><h1>{cfg.welcome}</h1>{ad&&<div style={{position:'relative',overflow:'hidden',height:'65vh',display:'grid',placeItems:'center'}}><a style={{width:'100%',height:'100%',display:'grid',placeItems:'center'}} href={safeMedia(ad.link)||undefined} target="_blank" rel="noopener noreferrer">{ad.type==='video'?<video key={ad.url} src={safeMedia(ad.url)} autoPlay muted loop playsInline style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>:<img src={safeMedia(ad.url)} alt={ad.name} style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>}</a>{adQr&&<div style={{position:'absolute',top:cfg.adQrPosition.startsWith('top')?8:undefined,bottom:cfg.adQrPosition.startsWith('top')?undefined:8,left:cfg.adQrPosition.endsWith('left')?8:cfg.adQrPosition==='center'?'50%':undefined,right:cfg.adQrPosition.endsWith('right')?8:undefined,transform:cfg.adQrPosition==='center'?'translateX(-50%)':undefined,width:cfg.adQrSize+'%',maxWidth:'40vh',background:'white',color:'#222',padding:6,textAlign:'center'}}><img src={adQr} alt="QR ลิงก์โฆษณา" style={{width:'100%'}}/><small>{cfg.adQrLabel}</small></div>}</div>}{!live&&<p>รอเชื่อมต่อเคาน์เตอร์</p>}<p>{cfg.ticker}</p></section>:<><p>{bill.orderNumber||'ตะกร้าทดลอง'} {cfg.cashier&&bill.cashierName?' · ผู้คิดเงิน: '+bill.cashierName:''}</p><div style={{display:'grid',gridTemplateColumns:cfg.layout==='focus'?'1fr':'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:24}}><section style={{maxHeight:'70vh',overflow:'auto'}}>{cfg.details&&bill.bowls?.length?bill.bowls.map(b=><article key={b.id} style={{padding:12,borderBottom:'1px solid #888'}}><h2>ชามที่ {b.bowl_number}</h2><p>{b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</p>{(bill.details||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>{x.ingredient_name} {x.weight_grams} กรัม — {Number(x.price).toFixed(2)} บาท</p>)}{(bill.sauces||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>น้ำจิ้ม: {x.sauce_name||'ปรุงเอง'} · {Number(x.price).toFixed(2)} บาท</p>)}<p>{b.bowl_note}</p><strong>{b.total_weight} กรัม · {Number(b.total_amount).toFixed(2)} บาท</strong></article>):bill.items.map((x,i)=><p key={i}>{x.name} × {x.qty} — {fmt(x.amount)} บาท</p>)}{(bill.products||[]).map((x,i)=><p key={i}>{x.product_name} × {x.quantity} — {(Number(x.unit_price)*x.quantity).toFixed(2)} บาท</p>)}</section><section style={{textAlign:'center',padding:24,borderRadius:16,background:success?'#14532d':color,color:'white'}}><h2>{success?'ชำระเงินสำเร็จ':'ยอดชำระ'}</h2>{bill.discount>0&&<><p>ยอดก่อนส่วนลด {fmt(bill.total+bill.discount)} บาท</p><p>ส่วนลด −{fmt(bill.discount)} บาท</p></>}<strong style={{fontSize:`clamp(32px,7vw,${cfg.totalSize}px)`}}>{fmt(bill.total)} บาท</strong>{success?<h2>{cfg.thanks}</h2>:<>{bill.status==='pending'&&features?.qr_enabled&&features?.display_qr&&bill.qr&&<div><img src={bill.qr} alt="QR PromptPay" style={{width:`min(${cfg.payQrSize}px,100%)`,background:'white'}}/><p>สแกนชำระเงิน</p></div>}<p>{bill.status==='reviewing'?'รอตรวจสอบสลิป':bill.online?'รอชำระเงิน':'ทดลอง ไม่รับเงินจริง'}</p></>}{bill.paid!=null&&<p>รับ {fmt(bill.paid)} บาท · {bill.paid>=bill.total?'ทอน':'ขาด'} {fmt(Math.abs(bill.paid-bill.total))} บาท</p>}</section></div></>}</main>;
+ return <main className={showingQr?'pos-qr-screen':''} style={{minHeight:'100vh',fontSize:cfg.fontScale+'%',maxWidth:cfg.ratio==='auto'?'100%':`min(100%, calc(100vh * ${cfg.ratio}))`,margin:'auto',background:light?'#fff':'#171717',color:light?'#222':'#fff',padding:showingQr?'clamp(8px,1.5vh,20px)':'clamp(16px,3vw,40px)',boxSizing:'border-box'}}><header style={{display:'flex',alignItems:'center',gap:16,justifyContent:cfg.logoPosition==='center'?'center':cfg.logoPosition==='right'?'flex-end':'flex-start',flexDirection:cfg.logoPosition==='right'?'row-reverse':'row',background:color,color:'#fff',padding:showingQr?8:16,borderRadius:12}}>{safeMedia(cfg.logo)&&<img src={safeMedia(cfg.logo)} alt="โลโก้" width={cfg.logoSize}/>}<h1>{cfg.name}</h1><button type="button" onClick={()=>document.fullscreenElement?document.exitFullscreen?.():document.documentElement.requestFullscreen?.().catch(()=>{})}>เต็มจอ</button></header>{idle?<section style={{textAlign:cfg.textPosition}}><h1>{cfg.welcome}</h1>{ad&&<div style={{position:'relative',overflow:'hidden',height:'65vh',display:'grid',placeItems:'center'}}><a style={{width:'100%',height:'100%',display:'grid',placeItems:'center'}} href={safeMedia(ad.link)||undefined} target="_blank" rel="noopener noreferrer">{ad.type==='video'?<video key={ad.url} src={safeMedia(ad.url)} autoPlay muted loop playsInline style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>:<img src={safeMedia(ad.url)} alt={ad.name} style={{width:'100%',height:'65vh',objectFit:cfg.fit,transform:`scale(${(ad.scale??cfg.imageScale)/100})`}}/>}</a>{adQr&&<div style={{position:'absolute',top:cfg.adQrPosition.startsWith('top')?8:undefined,bottom:cfg.adQrPosition.startsWith('top')?undefined:8,left:cfg.adQrPosition.endsWith('left')?8:cfg.adQrPosition==='center'?'50%':undefined,right:cfg.adQrPosition.endsWith('right')?8:undefined,transform:cfg.adQrPosition==='center'?'translateX(-50%)':undefined,width:cfg.adQrSize+'%',maxWidth:'40vh',background:'white',color:'#222',padding:6,textAlign:'center'}}><img src={adQr} alt="QR ลิงก์โฆษณา" style={{width:'100%'}}/><small>{cfg.adQrLabel}</small></div>}</div>}{!live&&<p>รอเชื่อมต่อเคาน์เตอร์</p>}<p>{cfg.ticker}</p></section>:<><p>{bill.orderNumber||'ตะกร้าทดลอง'} {cfg.cashier&&bill.cashierName?' · ผู้คิดเงิน: '+bill.cashierName:''}</p><div className={cfg.layout==='focus'?'display-columns focus':'display-columns'} style={{display:'grid',gridTemplateColumns:cfg.layout==='focus'?'1fr':'repeat(auto-fit,minmax(min(100%,320px),1fr))',gap:24}}><section style={{maxHeight:'70vh',overflow:'auto'}}>{cfg.details&&bill.bowls?.length?bill.bowls.map(b=><article key={b.id} style={{padding:12,borderBottom:'1px solid #888'}}><h2>ชามที่ {b.bowl_number}</h2><p>{b.cooking_method==='dry'?'แบบแห้ง':b.soup_name} · {b.spice_level}</p>{(bill.details||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>{x.ingredient_name} {x.weight_grams} กรัม — {Number(x.price).toFixed(2)} บาท</p>)}{(bill.sauces||[]).filter(x=>x.bowl_id===b.id).map((x,i)=><p key={i}>น้ำจิ้ม: {x.sauce_name||'ปรุงเอง'} · {Number(x.price).toFixed(2)} บาท</p>)}<p>{b.bowl_note}</p><strong>{b.total_weight} กรัม · {Number(b.total_amount).toFixed(2)} บาท</strong></article>):bill.items.map((x,i)=><p key={i}>{x.name} × {x.qty} — {fmt(x.amount)} บาท</p>)}{(bill.products||[]).map((x,i)=><p key={i}>{x.product_name} × {x.quantity} — {(Number(x.unit_price)*x.quantity).toFixed(2)} บาท</p>)}</section><section ref={displayPayment} className="display-payment" style={{textAlign:'center',padding:showingQr?10:24,borderRadius:16,background:success?'#14532d':color,color:'white'}}><h2>{success?'ชำระเงินสำเร็จ':'ยอดชำระ'}</h2>{bill.discount>0&&<><p>ยอดก่อนส่วนลด {fmt(bill.total+bill.discount)} บาท</p><p>ส่วนลด −{fmt(bill.discount)} บาท</p></>}<strong style={{fontSize:`clamp(32px,7vw,${cfg.totalSize}px)`}}>{fmt(bill.total)} บาท</strong>{success?<h2>{cfg.thanks}</h2>:<>{showingQr&&<div><img src={bill.qr} alt="QR PromptPay" style={{width:`min(${cfg.payQrSize}px,100%,44dvh)`,background:'white'}}/><p>สแกนชำระเงิน</p></div>}<p>{bill.status==='reviewing'?'รอตรวจสอบสลิป':bill.online?'รอชำระเงิน':'ทดลอง ไม่รับเงินจริง'}</p></>}{bill.paid!=null&&<p>รับ {fmt(bill.paid)} บาท · {bill.paid>=bill.total?'ทอน':'ขาด'} {fmt(Math.abs(bill.paid-bill.total))} บาท</p>}</section></div></>}</main>;
 }
 
 function DeliveryAssignmentPanel({db,order,staff,onSaved}){

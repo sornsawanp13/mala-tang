@@ -152,3 +152,24 @@
 }
 .cart ul.checkout-issues { list-style: none; }
 .cart .checkout-issues li + li { margin-top: 4px; }
+
+.payment-settings fieldset { grid-template-columns: minmax(0, 1fr); }
+.payment-settings :is(label, input, select, button) { min-width: 0; max-width: 100%; }
+.payment-settings button { color: #31221e; background: white; white-space: normal; -webkit-text-fill-color: currentColor; }
+.payment-settings button.primary { background: #a80e1b; color: #fff; font-weight: 600; min-height: 48px; }
+.payment-settings button.primary:disabled { background: #725e60; opacity: 1; }
+.customer-payment button { max-width: 100%; white-space: normal; }
+
+/* Keep the total and all four QR corners on screen, including the POS popup. */
+.pos-qr-screen { container-type: inline-size; }
+.pos-qr-screen header h1 { margin: 0; font-size: clamp(18px, 3.5vh, 36px); overflow-wrap: anywhere; }
+.pos-qr-screen header button { white-space: nowrap; color: #241b1a; }
+.pos-qr-screen header img { max-width: 10vw; max-height: 7vh; object-fit: contain; }
+.pos-qr-screen h2, .pos-qr-screen p { margin: 4px 0; line-height: 1.25; }
+.pos-qr-screen .display-payment { align-self: start; min-width: 0; overflow-wrap: anywhere; }
+.pos-qr-screen .display-payment strong { line-height: 1.15; }
+.pos-qr-screen .display-payment img { display: block; margin: 6px auto; }
+.pos-qr-screen .focus .display-payment { order: -1; }
+@container (max-width: 664px) {
+  .pos-qr-screen .display-payment { order: -1; }
+}
