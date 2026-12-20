@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {printOrderDocument} from '../src/orderPrint.js';
 
-function render(order, kitchen = false, receipt = {}) {
+function render(order, kitchen = false, receipt = {}, options = {}) {
   const nodes = [];
   let prints = 0;
   const previous = globalThis.window;
@@ -11,7 +11,7 @@ function render(order, kitchen = false, receipt = {}) {
     focus(){},print(){prints++;}
   })};
   try {
-    printOrderDocument({orders:order,created_at:'2026-12-01T00:00:00Z', ...receipt}, kitchen, {onError:assert.fail});
+    printOrderDocument({orders:order,created_at:'2026-12-01T00:00:00Z', ...receipt}, kitchen, {onError:assert.fail,...options});
     assert.equal(prints,1);
     return nodes.filter(Boolean);
   } finally {
@@ -98,5 +98,17 @@ test('guard repeated jobs by order and document, release on errors and allow lat
     globalThis.performance=clock;
     if(original===undefined)delete globalThis.window;
     else globalThis.window=original;
+  }
+});
+
+
+test('equipment sample marks both ends, with no prices for kitchen staff',()=>{
+  for(const kitchen of [true,false]){
+    const lines=render({order_number:'TEST',total_amount:75},kitchen,{method:'cash',received:100,change_amount:25},{sample:true});
+    assert.match(lines[0],/ทดสอบเท่านั้น/);
+    assert.match(lines.at(-1),/ไม่มีการขาย/);
+    assert.ok(lines.includes(kitchen?'ตัวอย่างใบครัว':'ตัวอย่างใบเสร็จ'));
+    assert.equal(lines.some(x=>x.includes('75.00')), !kitchen);
+    assert.equal(lines.some(x=>x.includes('ทอน 25.00')), !kitchen);
   }
 });
