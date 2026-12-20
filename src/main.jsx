@@ -1069,6 +1069,7 @@ function App() {
         idempotency_key:crypto.randomUUID(),
         request_token:Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join(''),
         payment_method:paymentMethod,
+        expected_total:Number(money(shownTotal)),
         fulfillment_type:fulfillment,
         order_service:fulfillment==='delivery'?'delivery':pickupService,
         customer_name:contactValue(rule,customerDetails,'name'),
@@ -1092,6 +1093,7 @@ function App() {
         setPending(null);
         const message=data.message||'ร้านยังไม่รับออเดอร์นี้ กรุณาตรวจรายการแล้วลองใหม่';
         if(payload.fulfillment_type==='delivery'&&customerDetails.latitude!=null)refreshPin(n=>n+1);
+        window.dispatchEvent(new Event('shop-settings-saved'));
         setCheckoutError(message);
         return setNotice(message);
       }
@@ -2727,7 +2729,17 @@ function PosPreview({db,userId,cashierName,printConfig,features,channels,liveCat
     orderNumber:data.order_number,discount:displayDiscount(data.discount_amount),total:Math.round(Number(data.total_amount)*100),
     paid:Math.round(Number(args.p_received)*100),cashierName,status:'paid',online:true
    }:null});localStorage.removeItem(pendingKey);setPending(null);setCart([]);setBowlMeta({});setBowlNo(1);setSoupId('');setPosSpice('');setCash('');setPosPromotionCode('');setDetails({name:'',phone:''});setPosMsg('ขายสำเร็จ '+data.order_number);try{await refreshShift();}catch{setPosMsg('ขายสำเร็จ '+data.order_number+' แต่โหลดกะใหม่ไม่สำเร็จ');}}
-  catch(e){if(e.code==='P0326'){localStorage.removeItem(pendingKey);setPending(null);setPosMsg(e.message);window.dispatchEvent(new Event('contact-settings-saved'));return;}setPosMsg('ยังไม่ยืนยันผลบิล: '+e.message+' — ตรวจสอบประวัติและลองส่งบิลเดิม ห้ามสร้างบิลซ้ำ');}finally{saleLock.current=false;setPosBusy(false);}
+  catch(e){
+   // Only a definite database rejection releases this request. Retain the key on transport errors.
+   if(e.code==='P0001'&&['Total changed','Total changed or insufficient cash','เงินสดรับไม่พอยอดสุทธิ'].includes(e.message)){
+     localStorage.removeItem(pendingKey);
+     setPending(null);
+     setCash('');
+     setPosMsg('ยอดขายเปลี่ยนหรือรับเงินไม่ครบ กรุณาตรวจยอดใหม่ก่อนยืนยันอีกครั้ง');
+     window.dispatchEvent(new Event('shop-settings-saved'));
+     return;
+   }
+   if(e.code==='P0326'){localStorage.removeItem(pendingKey);setPending(null);setPosMsg(e.message);window.dispatchEvent(new Event('contact-settings-saved'));return;}setPosMsg('ยังไม่ยืนยันผลบิล: '+e.message+' — ตรวจสอบประวัติและลองส่งบิลเดิม ห้ามสร้างบิลซ้ำ');}finally{saleLock.current=false;setPosBusy(false);}
  }
  async function attachPosSlip(file){
  if(!file||saleLock.current||posBusy||!qrSale||!pending||!shift||shift.id!==pending.p_shift||!['pending','reviewing','rejected'].includes(qrSale.payment_status)||qrSale.slip_mode==='none')return;
