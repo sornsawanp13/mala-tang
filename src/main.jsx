@@ -1972,7 +1972,7 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>}
                   {owner&&<><button hidden={!features?.finance_menu} style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button hidden={!features?.inventory_menu} style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['feature-settings','เปิด–ปิดระบบและฟีเจอร์'],['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว'],['staff','พนักงานและสิทธิ์']].filter(([k])=>(k!=='recipes'||features?.recipes_menu)&&(k!=='expenses'||features?.expenses_enabled)).map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['feature-settings','เปิด–ปิดระบบและฟีเจอร์'],['selling-price','ตั้งราคาขาย'],['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว'],['staff','พนักงานและสิทธิ์']].filter(([k])=>(k!=='recipes'||features?.recipes_menu)&&(k!=='expenses'||features?.expenses_enabled)).map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   {owner&&<button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
@@ -1981,7 +1981,7 @@ function App() {
                   </button>}
                 </div>
 
-                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DistanceRates db={db} features={features} Picker={DeliveryMapPicker}><DeliveryZonesPanel db={db}/></DistanceRates> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DistanceRates db={db} features={features} Picker={DeliveryMapPicker}><DeliveryZonesPanel db={db}/></DistanceRates> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && ['store-settings','selling-price'].includes(adminTab) ? <StoreSettingsPanel key={adminTab} db={db} priceOnly={adminTab==='selling-price'}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
@@ -3039,12 +3039,21 @@ async function saveSettings(table,original,values){
   return data;
 }
 
-function StoreSettingsPanel({db}){
+function StoreSettingsPanel({db,priceOnly=false}){
  const [original,setOriginal]=useState(null);
  const [settings,setSettings]=useState(null),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>{let alive=true;db.from('shop_settings').select(storeFields).eq('id',1).maybeSingle().then(({data,error})=>{if(!alive)return;if(error)setMessage('โหลดการตั้งค่าไม่สำเร็จ: '+error.message);else if(!data)setMessage('ยังไม่มีแถวการตั้งค่าร้าน กรุณาเตรียมค่าเริ่มต้นผ่านผู้ดูแลฐานข้อมูล');else {setSettings(data);setOriginal(data);}});return()=>{alive=false;};},[db]);
  const change=(key,value)=>setSettings(old=>({...old,[key]:value}));
  async function save(event){event.preventDefault();if(busy||!settings)return;setBusy(true);setMessage('');try{
+   if(priceOnly){
+     const price=Number(settings.price_per_100g);
+     if(!validPrice)throw Error('กรอกราคามากกว่า 0 ทศนิยมไม่เกิน 2 ตำแหน่ง');
+     const saved=await saveSettings('shop_settings',original,{price_per_100g:price});
+     setOriginal(saved);setSettings(saved);
+     window.dispatchEvent(new Event('shop-settings-saved'));
+     setMessage('บันทึกราคาขายแล้ว '+money(saved.price_per_100g)+' บาทต่อขีด');
+     return;
+   }
    const theme=typeof settings.store_theme==='string'?JSON.parse(settings.store_theme):settings.store_theme;
    const hours={...settings.opening_hours};
    const print=typeof settings.print_settings==='string'?JSON.parse(settings.print_settings):settings.print_settings;
@@ -3069,6 +3078,26 @@ function StoreSettingsPanel({db}){
  const hours=settings?.opening_hours||{};
  const theme=settings?.store_theme||{};
  const [holidayText,setHolidayText]=useState(null);
+ const rate=Number(settings?.price_per_100g);
+ const validPrice=Number.isFinite(rate)&&rate>0&&/^\d+(\.\d{1,2})?$/.test(String(settings?.price_per_100g));
+ if(priceOnly)return <section className="panel">
+   <h2>ตั้งราคาขายหม่าล่า</h2>
+   {settings?<form onSubmit={save} className="store-settings-form">
+     <p>ราคาปัจจุบัน <strong>{money(original.price_per_100g)} บาทต่อขีด</strong></p>
+     <label>ราคาขายต่อขีด (100 กรัม) เป็นบาท
+       <input type="number" min="0.01" step="0.01" inputMode="decimal" required disabled={busy}
+         value={settings.price_per_100g??''} onChange={e=>{change('price_per_100g',e.target.value);setMessage('');}}/>
+     </label>
+     <div aria-live="polite">{validPrice?<>
+       <strong>ตัวอย่างก่อนหักส่วนลด</strong>
+       {[100,200,300].map(g=><div className="line" key={g}><span>{g} กรัม</span><b>{money(rate*g/100)} บาท</b></div>)}
+     </>:<span>กรอกราคามากกว่า 0 ทศนิยมไม่เกิน 2 ตำแหน่ง</span>}</div>
+     <p>ใช้กับวัตถุดิบที่อิงราคากลางทั้งหน้าสั่งอาหารและ POS วัตถุดิบที่ตั้งราคาแยกจะคงราคาเดิม</p>
+     <button type="submit" className="primary" disabled={busy||!validPrice||rate===Number(original.price_per_100g)}>{busy?'กำลังบันทึก…':'บันทึกราคาขาย'}</button>
+   </form>:!message&&<p>กำลังโหลดราคา…</p>}
+   <p role="status">{message}</p>
+   <p>หากต้องการลดราคาชั่วคราว ให้เปิดโปรโมชั่นในเมนูตั้งค่าร้าน แล้วเลือก “โปรโมชั่นและคูปอง” → “ซื้อครบตามน้ำหนัก”</p>
+ </section>;
  return <section className="panel"><h2>ตั้งค่าร้านและการแสดงผล</h2><p>แก้ไขได้เฉพาะค่าร้านที่มีอยู่ในฐานข้อมูล การบันทึกใช้สิทธิ์เจ้าของร้าน</p>{settings&&<form onSubmit={save} className="store-settings-form">
    <label>ชื่อร้าน<input maxLength={120} value={settings.shop_name||''} onChange={e=>change('shop_name',e.target.value)}/></label>
    <label>เบอร์ติดต่อร้านสำหรับแสดงหน้าร้าน<input type="tel" maxLength={25} value={theme.contact_phone||''}
