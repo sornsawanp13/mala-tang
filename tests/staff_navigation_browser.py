@@ -563,7 +563,7 @@ def check_role(browser, origin, role, batch=False):
             print('PASS live piece-sale switch in POS',flush=True)
             controls = [
                 ('hold_bills',button('พักบิล')),
-                ('qr_enabled',button('สร้าง QR PromptPay')),
+                ('qr_enabled',button('สร้าง QR รับเงิน')),
                 ('cash_enabled',button('บันทึกขายเงินสดจริง')),
                 ('customer_display',button('เปิดจอแสดงผลลูกค้า')),
                 ('food_notes',page.get_by_label('หมายเหตุถ้วย')),
