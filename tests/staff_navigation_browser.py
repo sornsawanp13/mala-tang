@@ -51,7 +51,7 @@ def check_role(browser, origin, role, batch=False):
                    payment_status='paid', fulfillment_type='delivery', total_amount=35)
     shop = dict(id=1,price_per_100g=25,delivery_fee=0,chat_after_close_hours=48,shop_name='QA Shop',
                 opening_hours={},store_theme={},print_settings={},logo_url=None,promotion_stacking_enabled=False)
-    payment = dict(id=1,bank_name='QA',promptpay_target='',slip_mode='none',cash_enabled=True,
+    payment = dict(id=1,bank_name='QA',promptpay_target='0000000001',qr_revision=1,slip_mode='none',cash_enabled=True,
                    qr_enabled=True,sound_enabled=True)
     receipts = []
     shift_id = str(uuid4())
@@ -81,9 +81,12 @@ def check_role(browser, origin, role, batch=False):
             answer=flags
         elif table == 'payment_configuration' and batch=='owner-save':
             if request.method=='PATCH':
-                assert request.post_data_json=={'promptpay_target':'0000000000'}
-                assert 'promptpay_target=eq.' in url.query
+                assert request.post_data_json['qr_profiles']['accounts'][0]['target']=='0000000000'
+                assert 'qr_revision=eq.' in url.query
+                if f"qr_revision=eq.{payment['qr_revision']}" not in url.query:
+                    return route.fulfill(json=[])
                 payment.update(request.post_data_json)
+                payment['qr_revision']+=1
             answer=payment
         elif table == 'customer_signage' and batch=='owner-save':
             answer={'settings':{}}
@@ -338,10 +341,18 @@ def check_role(browser, origin, role, batch=False):
             assert shop['shop_name']=='QA other owner' and shop['price_per_100g']==29
             button('ตั้งค่าการชำระเงิน').click()
             page.get_by_label('หมายเลขพร้อมเพย์').fill('0000000000')
+            page.on('dialog',lambda dialog:dialog.accept())
             payment['slip_mode']='required'
+            payment['qr_revision']+=1
+            button('บันทึกการตั้งค่าชำระเงิน').click()
+            expect(page.get_by_text('มีการเปลี่ยนค่าหรือสิทธิ์ไม่พอ',exact=False)).to_be_visible()
+            assert payment['slip_mode']=='required' and 'qr_profiles' not in payment
+            button('โหลดค่าที่บันทึกไว้ใหม่').click()
+            expect(page.get_by_label('หมายเลขพร้อมเพย์')).to_have_value('0000000001')
+            page.get_by_label('หมายเลขพร้อมเพย์').fill('0000000000')
             button('บันทึกการตั้งค่าชำระเงิน').click()
             expect(page.get_by_text('บันทึกการตั้งค่าชำระเงินแล้ว')).to_be_visible()
-            assert payment['slip_mode']=='required' and payment['promptpay_target']=='0000000000'
+            assert payment['slip_mode']=='required' and payment['qr_profiles']['accounts'][0]['target']=='0000000000'
             button('ตั้งค่าการขาย').click()
             for enabled in (False,True):
                 page.get_by_label('ขายสินค้าทั่วไป',exact=True).set_checked(enabled)
@@ -512,6 +523,8 @@ def check_role(browser, origin, role, batch=False):
             button('บันทึกขายเงินสดจริง').click()
             page.wait_for_function('window.printJobs.length === 1')
             assert 'QA POS' in page.evaluate('window.printJobs[0]')
+            # Allow the three-second duplicate receipt guard to expire before reprinting.
+            page.wait_for_timeout(3100)
             for key,name in [('print_receipt','พิมพ์ใบเสร็จ'),('print_kitchen','พิมพ์ใบสั่งอาหาร')]:
                 expect(button(name)).to_be_visible()
                 switch(key,False)
