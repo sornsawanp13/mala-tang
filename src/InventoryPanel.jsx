@@ -319,6 +319,48 @@ function StockHistory({db,row,revision,showCosts}) {
   </details>;
 }
 
+function OpeningStock({rows,db,run}) {
+  const [draft,setDraft]=useState({});
+  const pending=rows.filter(r=>r.kind==='ingredient'&&r.active&&r.stock==null);
+  if(!pending.length)return null;
+  const patch=(r,key,value)=>setDraft(old=>({...old,[r.id]:{grams:'',cost:'',...old[r.id],name:r.name,[key]:value}}));
+  const lines=pending.map(r=>{
+    const d=draft[r.id]?.name===r.name?draft[r.id]:{grams:'',cost:''};
+    const grams=Number(d.grams),cost=Number(d.cost);
+    const valid=Number.isInteger(grams)&&grams>0&&grams<=1e9&&/^\d+(\.\d{1,2})?$/.test(d.cost)&&cost<=1e9;
+    return {r,d,grams,cost,valid};
+  });
+  const entered=lines.filter(({d})=>d.grams!==''||d.cost!=='');
+  const total=entered.reduce((n,x)=>n+Math.round(x.cost*100),0)/100;
+  const ready=entered.length>0&&entered.length<=100&&entered.every(x=>x.valid);
+  function submit(e){
+    e.preventDefault();
+    if(!ready)return;
+    const payload=entered.map(({r,grams,cost})=>({id:r.id,name:r.name,grams,cost}));
+    if(!window.confirm('บันทึกยอดตั้งต้น '+payload.length+' รายการ รวม '+total.toFixed(2)+' บาท?\n'+payload.map(x=>x.name+' · '+x.grams+' กรัม · '+x.cost.toFixed(2)+' บาท').join('\n')))return;
+    run(async()=>{
+      await check(db.rpc('opening_ingredient_stock_334',{p_lines:payload}));
+      setDraft({});
+    });
+  }
+  return <details className="panel">
+    <summary style={{cursor:'pointer',fontWeight:700}}>ตั้งสต็อกเริ่มต้นและต้นทุน ({pending.length} รายการ)</summary>
+    <p>กรอกน้ำหนักคงเหลือและต้นทุนรวมของน้ำหนักนั้น เว้นว่างทั้งสองช่องเพื่อข้ามรายการ หากต้องการระบุล็อตหรือวันหมดอายุ ให้ใช้ “เติมสต็อก” ทีละรายการ</p>
+    <form onSubmit={submit}>
+      {lines.map(({r,d,valid,grams,cost})=><fieldset key={r.id} style={{minWidth:0,margin:'12px 0',border:'1px solid #dbcac5',borderRadius:12}}>
+        <legend>{r.name}</legend>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,145px),1fr))',gap:10}}>
+          <label>น้ำหนัก (กรัม)<input type="number" min="1" max="1000000000" step="1" inputMode="numeric" value={d.grams} onChange={e=>patch(r,'grams',e.target.value)}/></label>
+          <label>ต้นทุนรวม (บาท)<input type="number" min="0" max="1000000000" step="0.01" inputMode="decimal" value={d.cost} onChange={e=>patch(r,'cost',e.target.value)}/></label>
+        </div>
+        <small>{valid?'ต้นทุน '+quantity(cost/grams)+' บาท/กรัม · '+(cost*100/grams).toFixed(2)+' บาท/ขีด':d.grams||d.cost?'กรอกกรัมจำนวนเต็มบวกและต้นทุน 0 บาทขึ้นไป (ทศนิยมไม่เกิน 2 ตำแหน่ง)':'เว้นว่างเพื่อข้าม'}</small>
+      </fieldset>)}
+      <p role="status">{entered.length>100?'บันทึกได้ครั้งละไม่เกิน 100 รายการ':ready?'รวม '+entered.length+' รายการ · '+total.toFixed(2)+' บาท':entered.length?'กรอกข้อมูลให้ครบในรายการที่เลือก':'ยังไม่ได้เลือกรายการ'}</p>
+      <button type="submit" className="primary" disabled={!ready}>บันทึกยอดตั้งต้น</button>
+    </form>
+  </details>;
+}
+
 export default function InventoryPanel({db,features,userId,onRecipes,onFinance}) {
   const [data,setData]=useState(null),[view,setView]=useState('dashboard'),[activeKey,setActiveKey]=useState('');
   const [search,setSearch]=useState(''),[type,setType]=useState(''),[editor,setEditor]=useState(null);
@@ -393,6 +435,7 @@ export default function InventoryPanel({db,features,userId,onRecipes,onFinance})
       <button type="button" disabled={busy} onClick={()=>run(async()=>{})}>รีเฟรช</button>
     </div>
     {data&&<fieldset disabled={busy} className="stock-fieldset">
+      {features?.show_costs&&<OpeningStock rows={rows} db={db} run={run}/>}
       <div className="finance-controls">
         <label>มุมมองสต็อก<select value={view} onChange={e=>setView(e.target.value)}>{Object.entries(views).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
         <button type="button" onClick={()=>run(()=>check(db.from('inventory_preferences_328').upsert({user_id:userId,stock_view:view})),false)}>บันทึกมุมมองของบัญชี</button>
