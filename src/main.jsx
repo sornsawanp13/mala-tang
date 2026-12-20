@@ -246,34 +246,56 @@ function App() {
     return ()=>{alive=false;clearInterval(timer);window.removeEventListener('shop-settings-saved',refresh);window.removeEventListener('focus',refresh);};
   },[]);
   const shopPhone=publicContactNumber(deliverySettings.print?.store_theme?.contact_phone);
-  async function verifyDeliveryCoordinates(latitudeValue,longitudeValue){
+  const gpsSequence=useRef(0);
+  const [pinRevision,refreshPin]=useState(0);
+  function editGps(key,value){
+    gpsSequence.current++;
+    setGpsBusy(false);
+    setManualGps(old=>({...old,[key]:value}));
+    setCustomerDetails(old=>({...old,latitude:null,longitude:null}));
+    setDeliveryQuote({serviceable:false,fee:0});
+  }
+  function verifyDeliveryCoordinates(latitudeValue,longitudeValue){
     const latitude=Number(latitudeValue),longitude=Number(longitudeValue);
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||latitude < -90||latitude > 90||longitude < -180||longitude > 180)return setNotice('ตรวจสอบละติจูดและลองจิจูดให้ถูกต้อง');
+    gpsSequence.current++;
     setGpsBusy(true);
-    try{
-      const {data,error}=await db.rpc('read_delivery_zone_quote',{p_latitude:latitude,p_longitude:longitude});
-      if(error)throw error;
-      setCustomerDetails(old=>({...old,latitude,longitude}));
-      setManualGps({latitude:String(latitude),longitude:String(longitude)});
-      setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0,km:data?.distance_km,limit:data?.max_km});
-      setNotice(data?.serviceable===true?'ตรวจพิกัดและพื้นที่จัดส่งแล้ว':'พิกัดอยู่นอกพื้นที่จัดส่งของร้าน');
-    }catch(e){setDeliveryQuote({serviceable:false,fee:0});setNotice('ตรวจสอบพื้นที่จัดส่งไม่ได้: '+e.message);}
-    finally{setGpsBusy(false);}
+    setDeliveryQuote({serviceable:false,fee:0});
+    setCustomerDetails(old=>({...old,latitude,longitude}));
+    setManualGps({latitude:String(latitude),longitude:String(longitude)});
+    refreshPin(n=>n+1);
   }
   useEffect(()=>{
-    if(fulfillment!=='delivery'||customerDetails.latitude==null||customerDetails.longitude==null)return;
-    let active=true;
-    db.rpc('read_delivery_zone_quote',{p_latitude:customerDetails.latitude,p_longitude:customerDetails.longitude}).then(({data,error})=>{
-      if(active)setDeliveryQuote({serviceable:!error&&data?.serviceable===true,fee:Number(data?.delivery_fee)||0,km:data?.distance_km,limit:data?.max_km});
-    });
-    return ()=>{active=false;};
-  },[features?.zone_limits,features?.charge_delivery,features?.delivery_enabled,fulfillment,customerDetails.latitude,customerDetails.longitude]);
+    const seq=++gpsSequence.current;
+    const {latitude,longitude}=customerDetails;
+    if(fulfillment!=='delivery'||latitude==null||longitude==null){setGpsBusy(false);return;}
+    const controller=new AbortController();
+    setGpsBusy(true);
+    setDeliveryQuote({serviceable:false,fee:0});
+    const timeout=setTimeout(()=>controller.abort(),12000);
+    (async()=>{
+      try{
+        const {data,error}=await db.rpc('read_delivery_zone_quote',{p_latitude:latitude,p_longitude:longitude}).abortSignal(controller.signal);
+        if(seq!==gpsSequence.current)return;
+        if(error||!data||typeof data.serviceable!=='boolean'||(data.serviceable&&(data.delivery_fee==null||!Number.isFinite(Number(data.delivery_fee))||Number(data.delivery_fee)<0)))throw Error();
+        setDeliveryQuote({serviceable:data.serviceable,fee:Number(data.delivery_fee)||0,km:data.distance_km,limit:data.max_km});
+        setNotice(data.serviceable?'ตรวจพิกัดและพื้นที่จัดส่งแล้ว':'พิกัดอยู่นอกพื้นที่จัดส่งของร้าน');
+      }catch{
+        if(seq===gpsSequence.current)setDeliveryQuote({serviceable:false,fee:0,failed:true});
+      }finally{
+        clearTimeout(timeout);
+        if(seq===gpsSequence.current)setGpsBusy(false);
+      }
+    })();
+    return ()=>{gpsSequence.current++;clearTimeout(timeout);controller.abort();};
+  },[features?.zone_limits,features?.charge_delivery,features?.delivery_enabled,fulfillment,customerDetails.latitude,customerDetails.longitude,pinRevision]);
   function captureDeliveryLocation(){
     if(!navigator.geolocation)return setNotice('อุปกรณ์นี้ไม่รองรับการระบุตำแหน่ง GPS');
+    const seq=++gpsSequence.current;
     setGpsBusy(true);
     navigator.geolocation.getCurrentPosition(
-      ({coords})=>{setManualGps({latitude:String(coords.latitude),longitude:String(coords.longitude)});verifyDeliveryCoordinates(coords.latitude,coords.longitude);},
-      ()=>{setNotice('รับพิกัดไม่ได้ กรุณาอนุญาตตำแหน่ง GPS แล้วลองใหม่');setGpsBusy(false);},
+      ({coords})=>{if(seq===gpsSequence.current)verifyDeliveryCoordinates(coords.latitude,coords.longitude);},
+      ()=>{if(seq===gpsSequence.current){setNotice('รับพิกัดไม่ได้ กรุณาอนุญาตตำแหน่ง GPS แล้วลองใหม่');setGpsBusy(false);}},
       {enableHighAccuracy:true,timeout:15000,maximumAge:0}
     );
   }
@@ -1055,7 +1077,8 @@ function App() {
           delivery_address:customerDetails.address.trim(),
           delivery_note:customerDetails.note.trim(),
           delivery_latitude:customerDetails.latitude,
-          delivery_longitude:customerDetails.longitude
+          delivery_longitude:customerDetails.longitude,
+          expected_delivery_fee:deliveryQuote.fee
         }:{}),
         ...(paymentMethod==='cod'?{cod_payment_type:codType}:{}),
         ...(coupon?{promotion_code:coupon}:{}),
@@ -1068,6 +1091,7 @@ function App() {
         sessionStorage.removeItem('mala-v5-pending');
         setPending(null);
         const message=data.message||'ร้านยังไม่รับออเดอร์นี้ กรุณาตรวจรายการแล้วลองใหม่';
+        if(payload.fulfillment_type==='delivery'&&customerDetails.latitude!=null)refreshPin(n=>n+1);
         setCheckoutError(message);
         return setNotice(message);
       }
@@ -1817,13 +1841,13 @@ function App() {
                   <button type="button" disabled={gpsBusy} onClick={captureDeliveryLocation}>{gpsBusy?'กำลังอ่าน GPS…':'ระบุตำแหน่ง GPS'}</button>
                   <DeliveryMapPicker latitude={customerDetails.latitude} longitude={customerDetails.longitude} onChoose={verifyDeliveryCoordinates}/>
                   <p>หรือกรอกพิกัด GPS ด้วยตนเอง</p>
-                  <div className="delivery-coordinate-fields"><label>ละติจูด<input inputMode="decimal" type="number" step="any" min="-90" max="90" value={manualGps.latitude} onChange={e=>{setManualGps(old=>({...old,latitude:e.target.value}));setCustomerDetails(old=>({...old,latitude:null,longitude:null}));setDeliveryQuote({serviceable:false,fee:0});}}/></label><label>ลองจิจูด<input inputMode="decimal" type="number" step="any" min="-180" max="180" value={manualGps.longitude} onChange={e=>{setManualGps(old=>({...old,longitude:e.target.value}));setCustomerDetails(old=>({...old,latitude:null,longitude:null}));setDeliveryQuote({serviceable:false,fee:0});}}/></label></div>
+                  <div className="delivery-coordinate-fields"><label>ละติจูด<input inputMode="decimal" type="number" step="any" min="-90" max="90" value={manualGps.latitude} onChange={e=>editGps('latitude',e.target.value)}/></label><label>ลองจิจูด<input inputMode="decimal" type="number" step="any" min="-180" max="180" value={manualGps.longitude} onChange={e=>editGps('longitude',e.target.value)}/></label></div>
                   <button type="button" disabled={gpsBusy||manualGps.latitude===''||manualGps.longitude===''} onClick={()=>verifyDeliveryCoordinates(manualGps.latitude,manualGps.longitude)}>{gpsBusy?'กำลังตรวจสอบพิกัด…':'ตรวจสอบพิกัดและพื้นที่จัดส่ง'}</button>
                   {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
                   {customerDetails.latitude==null&&<p role="status">ต้องระบุตำแหน่ง GPS สำหรับออเดอร์จัดส่ง</p>}
                   {customerDetails.latitude!=null&&deliveryQuote.km!=null&&<p>ระยะเส้นตรงจากร้าน {deliveryQuote.km} กม. · รับส่งไม่เกิน {deliveryQuote.limit} กม.</p>}
-                  {customerDetails.latitude==null?<p>เลือกจุดส่งเพื่อคำนวณค่าส่ง</p>:deliveryQuote.serviceable&&<p>ค่าจัดส่ง {money(deliveryQuote.fee)} บาท</p>}
-                  {customerDetails.latitude!=null&&!deliveryQuote.serviceable&&<p role="alert">ที่อยู่นี้อยู่นอกพื้นที่จัดส่ง</p>}
+                  {gpsBusy?<p role="status">กำลังตรวจตำแหน่งและค่าส่ง…</p>:customerDetails.latitude==null?<p>เลือกจุดส่งเพื่อคำนวณค่าส่ง</p>:deliveryQuote.serviceable&&<p>ค่าจัดส่ง {deliveryQuote.fee===0?'ฟรี':money(deliveryQuote.fee)+' บาท'}</p>}
+                  {customerDetails.latitude!=null&&!gpsBusy&&!deliveryQuote.serviceable&&<p role="alert">{deliveryQuote.failed?'ตรวจค่าส่งไม่ได้ กรุณาตรวจการเชื่อมต่อแล้วกดตรวจสอบพิกัดอีกครั้ง':'ที่อยู่นี้อยู่นอกพื้นที่จัดส่ง'}</p>}
                 </>}
               </section>
                <h3>เลือกวิธีชำระเงิน</h3>
@@ -2041,7 +2065,8 @@ function App() {
 
                         <p>วิธีชำระเงิน: {({cash:'ชำระเงินสดที่ร้าน',promptpay:'ชำระผ่าน QR Code',cod:order.cod_payment_type==='promptpay'?'ชำระผ่าน QR Code ปลายทาง':'ชำระเงินสดปลายทาง'})[order.payment_method] || order.payment_method || '-'}</p>
                         <p>การชำระเงิน: {({pending:'รอชำระเงิน',reviewing:'รอตรวจสอบสลิป',paid:'ชำระแล้ว',rejected:'ปฏิเสธสลิป'})[order.payment_status] || order.payment_status}</p>
-                        {order.promotion_code&&<><p>ยอดก่อนส่วนลด: {money(order.subtotal_amount)} บาท</p><p>โปรโมชั่น: {order.promotion_code}</p><p>ส่วนลด: −{money(order.discount_amount)} บาท</p>{Number(order.delivery_fee_amount)>0&&<p>ค่าจัดส่ง: {money(order.delivery_fee_amount)} บาท</p>}</>}
+                        {order.promotion_code&&<><p>ยอดก่อนส่วนลด: {money(order.subtotal_amount)} บาท</p><p>โปรโมชั่น: {order.promotion_code}</p><p>ส่วนลด: −{money(order.discount_amount)} บาท</p></>}
+                        {order.fulfillment_type==='delivery'&&order.delivery_fee_amount!=null&&<p>ค่าจัดส่ง {Number(order.delivery_fee_amount)===0?'ฟรี':money(order.delivery_fee_amount)+' บาท'}</p>}
                         <p>ยอดรวม: <strong>{money(order.total_amount)} บาท</strong></p>
                         <p>สถานะออเดอร์: {awaitingAcceptance ? "รอร้านตอบรับออเดอร์" : ({pending:'รอดำเนินการ',preparing:'กำลังทำอาหาร',ready:'อาหารพร้อมส่งมอบ',delivering:'กำลังนำส่ง',arrived:'อาหารมาถึงแล้ว',completed:'เสร็จสิ้น'})[order.order_status] || order.order_status}</p>
                         </details>
