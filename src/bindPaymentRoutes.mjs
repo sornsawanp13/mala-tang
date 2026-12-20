@@ -11,8 +11,7 @@ export function bindPaymentRoutes(source){
   once("+'|'+activeOrder.total_amount:'';", "+'|'+activeOrder.total_amount+'|'+activeOrder.id:'';")
   once(",[qrImage,setQrImage]=useState('')","")
   once("useEffect(()=>{let alive=true;setQrImage('')","const [qrImage,setQrImage]=useBillQr(qrKey);useEffect(()=>{let alive=true;setQrImage('')")
-  once("if(qrSale?.payment_status==='pending')QRCode.toDataURL(promptpayPayload(qrSale.promptpay_id,Number(qrSale.total_amount)),{width:400,margin:4})",
-    "if(qrSale?.payment_status==='pending')Promise.resolve().then(()=>QRCode.toDataURL(promptpayPayload(qrSale.promptpay_id,Number(qrSale.total_amount)),{width:400,margin:4}))")
+  // The POS now handles synchronous QR encoding errors in its own promise chain.
   // The pickup RPC returns only a presence bit, never the private slip path.
   // A stale polling response must not redisplay a QR after a confirmed charge.
   once("activeOrder.payment_status==='reviewing'&&activeOrder.slip_url",
@@ -30,7 +29,7 @@ export function bindPaymentRoutes(source){
       if(features?.sound_enabled && activeOrder.payment_method==='promptpay')playOrderTone()
     }
     setPosMsg('บันทึกสำเร็จ');setShiftCash('');setReceived('');`)
-  once("<select value={selectedId} onChange={e=>{setSelectedId(e.target.value);setQrImage('');",
+  once("<select disabled={!!pending||posBusy} value={selectedId} onChange={e=>{setSelectedId(e.target.value);setQrImage('');",
     "<select aria-label='เรียกออเดอร์ออนไลน์' disabled={posBusy||!!pending} value={selectedId} onChange={e=>{setSelectedId(e.target.value);setSaleResult(null);setQrSale(null);setQrImage('');")
   once("ยืนยันว่าได้รับเงินจริงสำหรับ '+activeOrder.order_number+' แล้ว?",
     "ตรวจเงินเข้าจริง '+Number(activeOrder.total_amount).toFixed(2)+' บาท สำหรับ '+activeOrder.order_number+' แล้วใช่ไหม?")
