@@ -1,3 +1,4 @@
+import DistanceRates from './DistanceRates.jsx';
 import {paymentPayload,crc16} from './merchantQr.js';
 import {cartProblems,channelProblems,deliveryProblems} from './checkoutValidation.mjs';
 import ShopFeatures,{useShopFeatures} from './ShopFeatures';
@@ -57,7 +58,7 @@ function mapGeoPoint(x,y,zoom){
   const size=256*2**zoom,n=Math.PI-2*Math.PI*y/size;
   return {latitude:Math.atan(Math.sinh(n))*180/Math.PI,longitude:x/size*360-180};
 }
-function DeliveryMapPicker({latitude,longitude,onChoose}){
+function DeliveryMapPicker({latitude,longitude,onChoose,shop=false}){
   const mapRef=useRef(null),drag=useRef(null);
   const [zoom,setZoom]=useState(15),[size,setSize]=useState({width:360,height:300});
   const [center,setCenter]=useState(()=>mapWorldPoint(latitude??15.87,longitude??100.99,15));
@@ -85,8 +86,8 @@ function DeliveryMapPicker({latitude,longitude,onChoose}){
   }
   function zoomBy(delta){const point=mapGeoPoint(center.x,center.y,zoom),next=Math.max(3,Math.min(19,zoom+delta));setZoom(next);setCenter(mapWorldPoint(point.latitude,point.longitude,next));}
   return <div className="delivery-map-wrap">
-    <p>แตะจุดจัดส่งบนแผนที่ หรือเลื่อนแผนที่ให้หมุดกลางภาพอยู่ตรงจุดหมาย</p>
-    <div ref={mapRef} className="delivery-map" role="application" aria-label="แผนที่เลือกจุดจัดส่ง"
+    <p>{shop?'แตะแผนที่หรือเลื่อนหมุดกลางภาพให้ตรงร้าน ตรวจตำแหน่งก่อนบันทึก':'แตะจุดจัดส่งบนแผนที่ หรือเลื่อนแผนที่ให้หมุดกลางภาพอยู่ตรงจุดหมาย'}</p>
+    <div ref={mapRef} className="delivery-map" role="application" aria-label={shop?'แผนที่เลือกตำแหน่งร้าน':'แผนที่เลือกจุดจัดส่ง'}
       onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);drag.current={pointerId:event.pointerId,x:event.clientX,y:event.clientY,center};}}
       onPointerMove={event=>{const start=drag.current;if(start?.pointerId===event.pointerId&&Math.hypot(event.clientX-start.x,event.clientY-start.y)>5)setCenter({x:start.center.x-(event.clientX-start.x),y:start.center.y-(event.clientY-start.y)});}}
       onPointerUp={finishPointer} onPointerCancel={()=>{drag.current=null;}}
@@ -254,7 +255,7 @@ function App() {
       if(error)throw error;
       setCustomerDetails(old=>({...old,latitude,longitude}));
       setManualGps({latitude:String(latitude),longitude:String(longitude)});
-      setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0});
+      setDeliveryQuote({serviceable:data?.serviceable===true,fee:Number(data?.delivery_fee)||0,km:data?.distance_km,limit:data?.max_km});
       setNotice(data?.serviceable===true?'ตรวจพิกัดและพื้นที่จัดส่งแล้ว':'พิกัดอยู่นอกพื้นที่จัดส่งของร้าน');
     }catch(e){setDeliveryQuote({serviceable:false,fee:0});setNotice('ตรวจสอบพื้นที่จัดส่งไม่ได้: '+e.message);}
     finally{setGpsBusy(false);}
@@ -263,7 +264,7 @@ function App() {
     if(fulfillment!=='delivery'||customerDetails.latitude==null||customerDetails.longitude==null)return;
     let active=true;
     db.rpc('read_delivery_zone_quote',{p_latitude:customerDetails.latitude,p_longitude:customerDetails.longitude}).then(({data,error})=>{
-      if(active)setDeliveryQuote({serviceable:!error&&data?.serviceable===true,fee:Number(data?.delivery_fee)||0});
+      if(active)setDeliveryQuote({serviceable:!error&&data?.serviceable===true,fee:Number(data?.delivery_fee)||0,km:data?.distance_km,limit:data?.max_km});
     });
     return ()=>{active=false;};
   },[features?.zone_limits,features?.charge_delivery,features?.delivery_enabled,fulfillment,customerDetails.latitude,customerDetails.longitude]);
@@ -798,7 +799,7 @@ function App() {
     if(next<0 || (delta>0 && (item.is_available===false || next>Number(item.max_spoons) || parts.reduce((n,p)=>n+Number(p.spoons),0)+delta>Number(sauceSettings.cup_capacity) || (!count&&parts.length>=Number(sauceSettings.max_ingredient_types)))))return;
     updateCup(c.key,{ingredients:[...parts.filter(p=>String(p.ingredient_id)!==String(item.id)),...(next>0?[{ingredient_id:item.id,spoons:next}]:[])]});
   }
-  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?(customerDetails.latitude!=null?deliveryQuote.fee:deliverySettings.fee):0);
+  const grandTotal = savedPrice + totalPrice + sauceTotal + productTotal + (fulfillment==='delivery'?(customerDetails.latitude!=null&&deliveryQuote.serviceable?deliveryQuote.fee:0):0);
   const promotionBaseSubtotal = savedPrice + totalPrice + sauceTotal + productTotal;
   const quoteDeliveryFee = fulfillment==='delivery' && customerDetails.latitude!=null && deliveryQuote.serviceable ? deliveryQuote.fee : 0;
   // A disabled promotion feature must not delay a normal order. Key quotes to
@@ -1820,7 +1821,8 @@ function App() {
                   <button type="button" disabled={gpsBusy||manualGps.latitude===''||manualGps.longitude===''} onClick={()=>verifyDeliveryCoordinates(manualGps.latitude,manualGps.longitude)}>{gpsBusy?'กำลังตรวจสอบพิกัด…':'ตรวจสอบพิกัดและพื้นที่จัดส่ง'}</button>
                   {customerDetails.latitude!=null&&<p>ได้พิกัดแล้ว {customerDetails.latitude.toFixed(6)}, {customerDetails.longitude.toFixed(6)}</p>}
                   {customerDetails.latitude==null&&<p role="status">ต้องระบุตำแหน่ง GPS สำหรับออเดอร์จัดส่ง</p>}
-                  <p>ค่าจัดส่ง {money(customerDetails.latitude!=null?deliveryQuote.fee:deliverySettings.fee)} บาท</p>
+                  {customerDetails.latitude!=null&&deliveryQuote.km!=null&&<p>ระยะเส้นตรงจากร้าน {deliveryQuote.km} กม. · รับส่งไม่เกิน {deliveryQuote.limit} กม.</p>}
+                  {customerDetails.latitude==null?<p>เลือกจุดส่งเพื่อคำนวณค่าส่ง</p>:deliveryQuote.serviceable&&<p>ค่าจัดส่ง {money(deliveryQuote.fee)} บาท</p>}
                   {customerDetails.latitude!=null&&!deliveryQuote.serviceable&&<p role="alert">ที่อยู่นี้อยู่นอกพื้นที่จัดส่ง</p>}
                 </>}
               </section>
@@ -1955,7 +1957,7 @@ function App() {
                   </button>}
                 </div>
 
-                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DeliveryZonesPanel db={db}/> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DistanceRates db={db} features={features} Picker={DeliveryMapPicker}><DeliveryZonesPanel db={db}/></DistanceRates> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab === 'store-settings' ? <StoreSettingsPanel db={db}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
