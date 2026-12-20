@@ -8,6 +8,7 @@ admin_users user_id
 checkout_contact_rules channel
 customer_signage id
 delivery_proofs id
+delivery_distance_rates id
 delivery_service_zones id
 expense_categories id
 finance_other_income_327 id
