@@ -1,12 +1,12 @@
 import React,{useState,useRef,useEffect} from 'react';
 
-const defaults={headline:'หม่าล่าทั่ง',caption:'เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ',badge:'เลือกกรัมแล้วเพิ่มใส่ตะกร้า',banner:'',full:false,ink:'#ffffff',accent:'#f9d584',font:'Kanit',size:90,logoSize:36,logoSide:'left',align:'left',buttons:'spread',shade:45,x:50,y:50,height:0};
+const defaults={headline:'หม่าล่าทั่ง',caption:'เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ',badge:'เลือกกรัมแล้วเพิ่มใส่ตะกร้า',banner:'',full:false,spices:false,autoPrice:false,ink:'#ffffff',accent:'#f9d584',font:'Kanit',size:90,logoSize:36,logoSide:'left',align:'left',buttons:'spread',shade:45,x:50,y:50,height:0};
 const fonts={Kanit:'Kanit,sans-serif',system:'system-ui,sans-serif',serif:'Georgia,"Th Sarabun New",serif'};
 const color=(v,d)=>/^#[0-9a-f]{6}$/i.test(v)?v:d;
 const asset=(url,preview)=>typeof url==='string'&&(/^https:\/\//i.test(url)||(preview&&url.startsWith('blob:')))?url:'';
 function clean(theme={}){
  const h=theme?.hero||{}, result={...defaults};
- result.full=h.full===true;
+ result.full=h.full===true;result.spices=h.spices===true;result.autoPrice=h.autoPrice===true;
  for(const k of ['caption','badge','banner'])if(typeof h[k]==='string')result[k]=h[k];
  for(const [k,min,max] of [['size',32,120],['logoSize',28,160],['shade',0,90],['x',0,100],['y',0,100],['height',0,600]]){
    if(Number.isFinite(h[k]))result[k]=Math.min(max,Math.max(min,h[k]));
@@ -31,6 +31,23 @@ const css=`
 .shop-hero .hero-copy p{color:inherit;margin:8px 0 16px;white-space:pre-line}
 .shop-hero .hero-copy .price{display:inline-block;margin:0;max-width:100%;white-space:pre-line}
 @container(max-width:560px){.shop-hero .hero-nav{flex-basis:100%;gap:6px}.shop-hero nav button{padding:7px 9px;font-size:14px}.shop-hero .hero-copy h1{margin-top:28px}.shop-hero nav b{letter-spacing:1px}}
+.shop-hero .environment-banner{margin-bottom:16px}
+.shop-hero .spice-art{pointer-events:none;position:absolute;right:max(3%,calc((100% - 1090px)/2));bottom:10px;width:42%;height:69%;z-index:-1;color:var(--spice-color)}
+.shop-hero[data-art=right] .spice-art{right:auto;left:max(3%,calc((100% - 1090px)/2))}
+.shop-hero[data-art=center] .spice-art{opacity:.12}
+.shop-hero[data-art] .price{font-size:18px;font-weight:600;padding:8px 22px}
+.shop-hero[data-art] .hero-copy p{font-size:clamp(16px,2cqw,21px);line-height:1.55;max-width:none}
+@container(min-width:611px){
+ .shop-hero[data-art=left] .hero-copy{padding-right:min(38%,440px)}
+ .shop-hero[data-art=right] .hero-copy{padding-left:min(38%,440px)}
+}
+@container(max-width:610px){
+ .shop-hero .spice-art{opacity:.14;width:66%;height:57%;bottom:0}
+ .shop-hero[data-art] .hero-copy h1{font-size:clamp(29px,10.8cqw,var(--hero-size))}
+ .shop-hero[data-art=left] .spice-art{width:43%;height:114px;bottom:3px;right:4%;opacity:.88}
+ .shop-hero[data-art=left] .hero-copy .price{max-width:50%}
+ .shop-hero[data-art=left]:not(:has(.hero-copy .price)) .spice-art{opacity:.12}
+}
 .hero-edit{min-width:0;overflow-wrap:anywhere}
 .hero-edit .design-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:14px}
 .hero-edit label{display:grid;gap:6px;min-width:0;font-weight:500}
@@ -52,14 +69,42 @@ const css=`
 .hero-edit .design-footer{position:sticky;bottom:0;background:white;padding:10px 0;z-index:2;border-top:1px solid #ecd6ce}
 `;
 
-export function ShopHeader({theme,logo,name,open,close,phone,actions,warning,children,preview=0}){
+function SpiceArt(){
+ return <svg aria-hidden="true" className="spice-art" viewBox="0 0 480 340" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+   <circle cx="251" cy="171" r="143" opacity=".38"/><circle cx="251" cy="171" r="134" opacity=".55" strokeDasharray="1 7" strokeWidth="3"/>
+   <circle cx="251" cy="171" r="119" fill="currentColor" fillOpacity=".045" strokeOpacity=".2"/>
+   <g transform="rotate(-9 256 170)">
+     <path d="M285 92C310 72 349 95 338 136C323 202 230 258 111 242Q99 238 111 235C193 221 227 167 257 118Q268 99 285 92Z" fill="#ac101c" strokeWidth="2.4"/>
+     <path d="M278 102Q295 112 295 125L311 117L326 138Q328 116 340 115Q337 88 310 86L306 72Q313 49 347 49Q354 39 342 38Q287 43 298 88Z" fill="#431113"/>
+     <path d="M267 120C242 177 200 210 164 222M264 145Q248 177 217 194M320 155Q282 222 168 237"/>
+     <path d="M130 160C182 158 201 126 213 99C226 65 204 52 183 60C166 64 158 93 153 112Q149 137 125 155Q119 161 130 160Z" fill="#bb1822"/>
+     <path d="M170 76L186 72L192 86L202 73L215 83Q220 63 200 57Q206 38 185 29Q181 28 179 34Q199 46 192 57Q173 60 170 76Z" fill="#431113"/>
+     <path d="M176 86Q167 128 146 146M196 95Q187 128 159 145"/>
+   </g>
+   <g transform="translate(344 244) rotate(14)">{Array.from({length:8},(_,i)=><g key={i} transform={'rotate('+i*45+')'}><path d="M0 0Q-15 -21 0 -40Q14 -22 0 0Z" fill="#5b1315"/><ellipse cy="-17" rx="3.3" ry="8" fill="currentColor" fillOpacity=".65"/></g>)}</g>
+   {[[119,95],[102,115],[131,115],[363,163],[377,151],[402,201],[237,281],[209,286],[104,204],[83,185],[249,49]].map(([x,y],i)=><g key={i}><circle cx={x} cy={y} r={i%2?4:6}/><path d={'M'+(x-2)+' '+y+'q1 -3 3 -2'}/></g>)}
+   <path d="M23 173H67M405 173H457M70 185H47M402 185H429M51 162H87M396 162H438" opacity=".6"/>
+ </svg>;
+}
+
+function menuBadge(prices){
+ const amounts=Object.values(prices||{}).map(Number).filter(n=>Number.isFinite(n)&&n>0);
+ if(!amounts.length)return '';
+ const first=Math.min(...amounts);
+ return (amounts.some(n=>n!==first)?'เริ่มต้น ':'')+first.toLocaleString('th-TH',{maximumFractionDigits:2})+' บาท / ขีด';
+}
+
+export function ShopHeader({prices,theme,logo,name,open,close,phone,actions,warning,children,preview=0}){
  const v=clean(theme), bg=asset(v.banner,preview), icon=asset(logo,preview);
+ const badge=v.autoPrice?menuBadge(prices):v.badge;
+ const decorated=v.spices&&!bg;
  const l=v.logoSide, justify={left:'flex-start',center:'center',right:'flex-end',spread:'space-evenly'};
  const rgb=[1,3,5].map(i=>parseInt(v.accent.slice(i,i+2),16));
  const dark=rgb[0]*.299+rgb[1]*.587+rgb[2]*.114>145;
- return <header className="shop-hero" style={{color:v.ink,fontFamily:fonts[v.font],minHeight:v.height,paddingInline:preview?Math.max(20,preview*.05):undefined,'--hero-size':v.size+'px',
+ return <header className="shop-hero" data-art={decorated?v.align:undefined} style={{'--spice-color':v.accent,color:v.ink,fontFamily:fonts[v.font],minHeight:v.height,paddingInline:preview?Math.max(20,preview*.05):undefined,'--hero-size':v.size+'px',
    ...(theme?.color?{background:'linear-gradient(120deg,#24070b,'+v.base+',#24070b)'}:{})}}>
    <style>{css}</style>
+   {decorated&&<SpiceArt/>}
    {bg&&!v.full&&<><img className="hero-bg" src={bg} alt="" style={{objectPosition:v.x+'% '+v.y+'%'}}/><div className="hero-shade" style={{opacity:v.shade/100}}/></>}
    {warning}
    <nav style={{flexDirection:l==='right'?'row-reverse':l==='center'?'column':'row'}}>
@@ -68,12 +113,12 @@ export function ShopHeader({theme,logo,name,open,close,phone,actions,warning,chi
    </nav>
    {children}
    {bg&&v.full&&<img src={bg} alt={v.headline} style={{display:'block',width:'100%',height:'auto',margin:'22px auto 0',borderRadius:12}}/>}
-   <div className="hero-copy" style={{textAlign:v.align}}>
+   <div className={'hero-copy'+(decorated?' spice-copy':'')} style={{textAlign:v.align}}>
      {!(bg&&v.full)&&<h1>{v.headline}</h1>}
      {open&&close&&<p>เวลาเปิดร้าน {open}–{close} น.</p>}
      {phone&&<p><a href={preview?undefined:'tel:'+phone} style={{color:'inherit'}}>โทรหาร้าน {phone}</a></p>}
      {!(bg&&v.full)&&v.caption&&<p>{v.caption}</p>}
-     {!(bg&&v.full)&&v.badge&&<span className="price" style={{background:v.accent,color:dark?'#321617':'white'}}>{v.badge}</span>}
+     {!(bg&&v.full)&&badge&&<span className="price" style={{background:v.accent,color:dark?'#321617':'white'}}>{badge}</span>}
    </div>
  </header>;
 }
@@ -114,7 +159,7 @@ function settings(row,draft){
  const {headline,base,logo,...hero}=draft;
  return {...(row.store_theme||{}),title:headline.trim(),color:base,hero};
 }
-export function StoreDesigner({db,saveSettings,phone,open,close}){
+export function StoreDesigner({prices,db,saveSettings,phone,open,close}){
  const [row,setRow]=useState(null),[v,set]=useState(null),[width,show]=useState(390);
  const [busy,work]=useState(false),[msg,tell]=useState(''),[problem,warn]=useState('');
  const files=useRef({}),previewBar=useRef(null),mounted=useRef(false);
@@ -184,7 +229,7 @@ export function StoreDesigner({db,saveSettings,phone,open,close}){
    <h2>ออกแบบหน้าร้าน</h2>
    <p>ปรับส่วนหัวของหน้าสั่งอาหาร ข้อความโปรโมชันเป็นป้ายประชาสัมพันธ์ ราคาขายและส่วนลดยังใช้ค่าที่ตั้งไว้ในระบบ</p>
    <div className="design-bar" ref={previewBar}>{[[390,'มือถือ'],[1280,'คอมพิวเตอร์']].map(([size,label])=><button type="button" key={size} aria-pressed={width===size} onClick={()=>show(size)}>{label}</button>)}<span>ตัวอย่างย่อ · {width} px</span></div>
-   <Preview width={width} theme={settings(row,v)} logo={v.logo} name={row.shop_name} open={open} close={close} phone={phone}/>
+   <Preview prices={prices} width={width} theme={settings(row,v)} logo={v.logo} name={row.shop_name} open={open} close={close} phone={phone}/>
    <fieldset disabled={busy}>
      <h3>ภาพพื้นหลังและโลโก้</h3>
      <p>ใช้ภาพ JPG, PNG หรือ WebP ไม่เกิน 15 MB แนะนำแบนเนอร์แนวนอนและโลโก้ PNG พื้นใส รูปที่บันทึกจะเปิดให้บุคคลทั่วไปดูได้</p>
@@ -192,6 +237,7 @@ export function StoreDesigner({db,saveSettings,phone,open,close}){
      <div className="design-grid" style={{marginTop:16}}>
        {v.banner&&<label>รูปแบบแบนเนอร์<select value={v.full?'full':'cover'} onChange={e=>patch('full',e.target.value==='full')}><option value="cover">พื้นหลังพร้อมข้อความ</option><option value="full">ภาพเต็ม ไม่ตัดขอบและซ่อนข้อความซ้อน</option></select></label>}
        {v.banner&&!v.full&&<>{range('x','จุดเน้นแนวนอน',0,100)}{range('y','จุดเน้นแนวตั้ง',0,100)}{range('shade','ความเข้มเงาทับภาพ',0,90)}</>}
+       {!v.banner&&<label>ลายตกแต่ง<select value={v.spices?'spices':'none'} onChange={e=>patch('spices',e.target.value==='spices')}><option value="none">พื้นเรียบ</option><option value="spices">พริกและเครื่องเทศ</option></select></label>}
        {range('height','ความสูงขั้นต่ำ',0,600,' px')}
        {options('logoSide','ตำแหน่งชื่อร้านและโลโก้',positions)}
        {v.logo&&range('logoSize','ขนาดโลโก้',28,160,' px')}
@@ -201,13 +247,14 @@ export function StoreDesigner({db,saveSettings,phone,open,close}){
      <div className="design-grid">
        <label>หัวเรื่อง<input maxLength={80} placeholder={defaults.headline} value={v.headline} onChange={e=>patch('headline',e.target.value)}/></label>
        <label>คำอธิบาย<textarea rows={2} maxLength={220} value={v.caption} onChange={e=>patch('caption',e.target.value)}/></label>
-       <label>ป้ายโปรโมชัน<input maxLength={120} value={v.badge} onChange={e=>patch('badge',e.target.value)}/></label>
+       <label>รูปแบบป้าย<select value={v.autoPrice?'price':'custom'} onChange={e=>patch('autoPrice',e.target.value==='price')}><option value="custom">เขียนเอง</option><option value="price">ราคาต่อขีดจากเมนู</option></select></label>
+       {v.autoPrice?<p>ใช้ราคาก่อนหักส่วนลด ถ้ามีหลายราคา ระบบจะแสดงราคาเริ่มต้น และซ่อนป้ายเมื่อไม่มีวัตถุดิบให้เลือก</p>:<label>ป้ายโปรโมชัน<input maxLength={120} value={v.badge} onChange={e=>patch('badge',e.target.value)}/></label>}
        {options('align','จัดแนวข้อความ',positions)}
        {options('font','แบบอักษร',{Kanit:'Kanit',system:'ตัวอักษรของเครื่อง',serif:'แบบมีเชิง'})}
        {range('size','ขนาดหัวเรื่องสูงสุด',32,120,' px')}
        {[['base','สีพื้นหลัง'],['ink','สีข้อความ'],['accent','สีป้ายโปรโมชัน']].map(([key,label])=><label key={key}>{label}<input type="color" value={v[key]} onChange={e=>patch(key,e.target.value)}/></label>)}
      </div>
-     <p>เว้นคำอธิบายหรือป้ายว่างไว้เพื่อซ่อน สลับเมนูหลังร้านก่อนบันทึกจะยกเลิกการแก้ไข</p>
+     <p>เว้นคำอธิบายหรือป้ายแบบเขียนเองว่างไว้เพื่อซ่อน สลับเมนูหลังร้านก่อนบันทึกจะยกเลิกการแก้ไข</p>
      <div className="design-footer">
        <div className="design-bar">
          <button type="button" onClick={()=>previewBar.current?.scrollIntoView({block:'start'})}>ดูตัวอย่าง</button>
