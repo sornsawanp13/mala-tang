@@ -1,3 +1,4 @@
+import {ShopHeader,StoreDesigner} from './StoreDesigner.jsx';
 import DistanceRates from './DistanceRates.jsx';
 import {paymentPayload,crc16} from './merchantQr.js';
 import {cartProblems,channelProblems,deliveryProblems} from './checkoutValidation.mjs';
@@ -1432,15 +1433,11 @@ function App() {
 
   return (
     <>
-      <header style={/^#[0-9a-f]{6}$/i.test(salesConfig?.theme_color||'') ?
-        {background:'linear-gradient(120deg, #24070b, '+salesConfig.theme_color+', #24070b)'} : undefined}>
-        {isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
-        <nav>
-          <b style={{overflowWrap:'anywhere'}}>
-            {safeMedia(salesConfig?.logo_url)&&<img src={salesConfig.logo_url} width="36" height="36" alt="" style={{objectFit:'contain',verticalAlign:'middle'}}/>}
-            {salesConfig?.shop_name || 'MALA TANG'}
-          </b>
-
+      <ShopHeader
+        theme={{...deliverySettings.print?.store_theme,title:salesConfig?.theme_title??deliverySettings.print?.store_theme?.title,color:salesConfig?.theme_color??deliverySettings.print?.store_theme?.color}}
+        logo={salesConfig?.logo_url} name={salesConfig?.shop_name} open={salesConfig?.open} close={salesConfig?.close} phone={shopPhone}
+        warning={isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
+        actions={<>
           <button type="button" onClick={installApp}>ติดตั้งแอป</button>
           <button onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
           <button
@@ -1452,17 +1449,9 @@ function App() {
           >
             {page === 'shop' ? 'หลังร้าน' : 'หน้าร้าน'}
           </button>
-        </nav>
+        </>}>
         {installHelp&&<section role="dialog" aria-modal="true" aria-labelledby="install-app-title" className="install-help"><h2 id="install-app-title">ติดตั้งเว็บเป็นแอป</h2><p>Android หรือคอมพิวเตอร์: เปิดเมนูเบราว์เซอร์ แล้วเลือก “ติดตั้งแอป” หรือ “เพิ่มไปยังหน้าจอหลัก”</p><p>iPhone/iPad: แตะปุ่มแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”</p><button type="button" onClick={()=>setInstallHelp(false)}>เข้าใจแล้ว</button></section>}
-
-        <h1>{salesConfig?.theme_title || 'หม่าล่าทั่ง'}</h1>
-        {salesConfig?.open&&salesConfig?.close&&<p>เวลาเปิดร้าน {salesConfig.open}–{salesConfig.close} น.</p>}
-        {shopPhone&&<p><a href={'tel:'+shopPhone} style={{color:'inherit'}}>โทรหาร้าน {shopPhone}</a></p>}
-        <p>เลือกวัตถุดิบ ชั่งน้ำหนัก อร่อยตามใจ</p>
-        <span className="price">
-          เลือกกรัมแล้วเพิ่มใส่ตะกร้า
-        </span>
-      </header>
+      </ShopHeader>
 
       <main>
         {!db ? (
@@ -1974,7 +1963,7 @@ function App() {
                     จัดการวัตถุดิบ
                   </button>}
                   {owner&&<><button hidden={!features?.finance_menu} style={{background:adminTab==='finance'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('finance')}>การเงิน</button><button hidden={!features?.inventory_menu} style={{background:adminTab==='inventory'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} onClick={()=>setAdminTab('inventory')}>สต็อกเพิ่มเติม</button></>}
-                  {owner&&[['feature-settings','เปิด–ปิดระบบและฟีเจอร์'],['selling-price','ตั้งราคาขาย'],['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว'],['staff','พนักงานและสิทธิ์']].filter(([k])=>(k!=='recipes'||features?.recipes_menu)&&(k!=='expenses'||features?.expenses_enabled)).map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
+                  {owner&&[['feature-settings','เปิด–ปิดระบบและฟีเจอร์'],['selling-price','ตั้งราคาขาย'],['catalog','สินค้าและหมวดหมู่'],['expenses','ค่าใช้จ่าย'],['recipes','สูตรผลิต'],['sales-settings','ตั้งค่าการขาย'],['payment-settings','ตั้งค่าการชำระเงิน'],['contact-settings','ข้อมูลลูกค้า'],['store-design','ออกแบบหน้าร้าน'],['store-settings','ตั้งค่าร้าน'],['promotions','โปรโมชั่นและคูปอง'],['delivery-zones','พื้นที่จัดส่ง'],['reviews','รีวิว'],['staff','พนักงานและสิทธิ์']].filter(([k])=>(k!=='recipes'||features?.recipes_menu)&&(k!=='expenses'||features?.expenses_enabled)).map(([key,label])=><button key={key} style={{background:adminTab===key?'#650b10':'#a71920',color:'#fff',fontWeight:600}} onClick={()=>setAdminTab(key)}>{label}</button>)}
                   {canPos&&<button style={{background:adminTab==='pos'?'#650b10':'#a71920',color:'#fff'}} onClick={()=>setAdminTab('pos')}>POS รับชำระเงิน</button>}
                   {owner&&<button style={{background:adminTab==='soups'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab==='soups'?'active':''} onClick={()=>{setAdminTab('soups');loadMenu();}}>จัดการน้ำซุป</button>}
                   {owner&&<button style={{background:adminTab==='sauces'?'#650b10':'#a71920',color:'#fff',borderColor:'#a71920',fontWeight:600}} className={adminTab === 'sauces' ? 'active' : ''}
@@ -1983,7 +1972,7 @@ function App() {
                   </button>}
                 </div>
 
-                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DistanceRates db={db} features={features} Picker={DeliveryMapPicker}><DeliveryZonesPanel db={db}/></DistanceRates> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && ['store-settings','selling-price'].includes(adminTab) ? <StoreSettingsPanel key={adminTab} db={db} priceOnly={adminTab==='selling-price'}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
+                {owner&&adminTab==='feature-settings'?<ShopFeatures db={db} openPromotions={()=>setAdminTab('promotions')}/> : owner&&(({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab])&&!features?.[({expenses:'expenses_enabled',finance:'finance_menu',recipes:'recipes_menu',inventory:'inventory_menu'})[adminTab]]?<p>ร้านปิดเมนูนี้</p> : canPos && adminTab === 'pos' ? <PosPreview liveCatalog={salesConfig} channels={paymentChannels} features={features} printConfig={deliverySettings.print} key={session.user.id} db={db} userId={session.user.id} cashierName={adminAccount?.display_name?.trim() || adminAccount?.username || "เจ้าของร้าน"}/> : owner && adminTab === 'staff' ? <StaffPanel db={db}/> : owner && adminTab === 'contact-settings' ? <ContactSettings db={db}/> : owner && adminTab === 'reviews' ? <ReviewManagementPanel features={features} db={db}/> : owner && adminTab === 'promotions' ? <PromotionManagementPanel db={db}/> : owner && adminTab === 'delivery-zones' ? <DistanceRates db={db} features={features} Picker={DeliveryMapPicker}><DeliveryZonesPanel db={db}/></DistanceRates> : owner && adminTab === 'payment-settings' ? <PaymentConfigurationPanel/> : owner && adminTab==='store-design' ? <StoreDesigner db={db} saveSettings={saveSettings} open={salesConfig?.open} close={salesConfig?.close} phone={shopPhone}/> : owner && ['store-settings','selling-price'].includes(adminTab) ? <StoreSettingsPanel key={adminTab} db={db} priceOnly={adminTab==='selling-price'}/> : owner && adminTab === 'sales-settings' ? <SalesConfigurationPanel db={db}/> : owner && ['catalog','expenses','recipes'].includes(adminTab) ? <OwnerSetupPanel key={adminTab} db={db} mode={adminTab}/> : owner && adminTab === 'finance' ? <FinancePanel features={features} key={session.user.id} db={db} userId={session.user.id} onExpenses={()=>setAdminTab('expenses')}/> : owner && adminTab === 'inventory' ? <InventoryPanel features={features} key={session.user.id} db={db} userId={session.user.id} onRecipes={()=>setAdminTab('recipes')} onFinance={()=>setAdminTab('finance')}/> : adminTab === 'orders' ? (
                   <>
                     <h2>รายการออเดอร์</h2>
 
