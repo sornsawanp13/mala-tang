@@ -12,15 +12,15 @@ button{color:white;background:#97251d;border:0;cursor:pointer}button:disabled{ba
 input[type=number]{width:7em}input[type=checkbox]{min-height:0;width:18px;height:18px;vertical-align:middle}
 b,a,output{color:#93271c}output{display:block;margin-top:6px;overflow-wrap:anywhere}p{margin:5px 0 10px}
 #ticket{display:none}img{display:block;width:155px;max-width:100%}
-@media print{main{display:none}#ticket{display:block;margin:auto;max-width:100%;text-align:center;overflow-wrap:anywhere;font-size:13px;border:1px dashed black}}
+@media print{@page{margin:0}body{background:white;color:black;padding:3mm 0}main{display:none}#ticket{display:block;margin:auto;max-width:100%;text-align:center;overflow-wrap:anywhere;font-size:13px;border:1px dashed black}}
 </style>
 <main>
 <b>ซุปซุป หม่าล่า • 334</b><h1>ตรวจเครื่องก่อนเปิดร้าน</h1>
 <p>ใช้เฉพาะเว็บทดสอบ บันทึกผลที่เลือกไว้ในเบราว์เซอร์นี้ตามรุ่นเว็บ ไม่มีการบันทึกบิลหรือส่งภาพและพิกัดให้ร้าน การตอบสนองของเบราว์เซอร์ยังต้องเทียบกับอุปกรณ์จริง</p>
 <a href="/">กลับร้านทดสอบ</a> · <a href="/?pos-display=test" target="_blank" rel="noopener">เปิดตัวอย่างจอลูกค้า</a> · <a href="#results">บันทึกผล</a>
 <section><h2>H1 · จอขายและจอลูกค้า</h2>
-<p>เปิดหน้าต่างทดสอบแล้วย้ายไปจอที่สอง ตรวจข้อความไทยและยอด 75 บาท</p>
-<button id="display">เปิดหน้าต่างตัวอย่าง</button><output id="d"></output></section>
+<p>ย้ายหน้าต่างไปจอที่สอง ลองสลับรายการ QR ทดสอบ เงินสด และหน้าต้อนรับ ตรวจภาษาไทย ยอด 75 บาท และเงินทอน 25 บาท</p>
+<button id="display">เปิดจอลูกค้าแบบเต็ม</button><output id="d"></output></section>
 <section><h2>H2 · เครื่องชั่ง</h2><p>อ่านค่าจากเครื่องเป็นกรัม ถ้าหักภาชนะบนเครื่องแล้วให้กรอกภาชนะ 0</p>
 <label>ชั่งได้ <input id="gross" type="number" min="0" step="1"></label>
 <label>ภาชนะ <input id="tare" type="number" min="0" step="1"></label>
@@ -53,10 +53,8 @@ b,a,output{color:#93271c}output{display:block;margin-top:6px;overflow-wrap:anywh
 <script>
 const el=id=>document.getElementById(id), show=(id,s)=>{el(id).textContent=s}
 el('display').onclick=()=>{
- const w=open('','_blank','width=720,height=480')
+ const w=open('/?pos-display=test&screen=1','_blank','width=1200,height=820')
  if(!w)return show('d','เบราว์เซอร์ไม่เปิดหน้าต่าง ลองอนุญาตป๊อปอัป')
- w.document.body.style.cssText='background:#231b1b;color:white;font:6vw system-ui;text-align:center'
- w.document.body.textContent='ทดสอบจอลูกค้า · ซุปซุป หม่าล่า · 300 กรัม · 75 บาท'
  show('d','เปิดหน้าต่างได้ ตรวจด้วยตาว่าอยู่บนจอที่สอง')
 }
 for(const id of ['gross','tare'])el(id).oninput=()=>{
@@ -70,7 +68,8 @@ el('print').onclick=()=>{
  if(busy||!el('safe').checked)return
  busy=true;lock()
  el('ticket').style.width=(Number(el('width').value)-8)+'mm'
- show('paper',el('kind').value+' ทดสอบ 300 กรัม'+(el('kind').selectedIndex===0?' · 75 บาท':' · เผ็ดกลาง'))
+ el('paper').style.whiteSpace='pre-line'
+ show('paper',[el('kind').value+' ทดสอบ · 334','รากบัว 200 กรัม','เห็ดเข็มทอง 100 กรัม','ซุปหม่าล่า · เผ็ดกลาง','น้ำจิ้มงา 1 ถ้วย','สุทธิ 300 กรัม',...(el('kind').selectedIndex===0?['รวม 75 บาท','รับ 100 บาท · ทอน 25 บาท']:[])].join('\n'))
  try{window.print();show('p','ตรวจผลงานที่เครื่องจริงและดูว่าลิ้นชักยังปิดอยู่')}catch{show('p','เปิดหน้าพิมพ์ไม่ได้')}
  finally{setTimeout(()=>{busy=false;lock()},3000)}
 }
