@@ -1,5 +1,15 @@
 -- Test only: mala-tang-test; requires the isolated QA fixtures.
 begin;
+
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
+
+-- Exercise polygon routing independently of the distance rate feature.
+update public.delivery_distance_rates set enabled=false where id=1;
+update public.sales_configuration set cod_enabled=true,delivery_enabled=true,charge_delivery=true,zone_limits=true,assign_driver=true where id=1;
+update public.sales_configuration set coupons_enabled=true where id=1;
 update public.shop_settings set require_delivery_proof=false,promotions_enabled=true where id=1;
 insert into public.delivery_service_zones(name,boundary,delivery_fee,is_active) values ('QA COD','[[13.7,100.4],[13.8,100.4],[13.8,100.6],[13.7,100.6]]',20,true);
 insert into public.promotions(name,code,promotion_type,discount_type,discount_value,delivery_discount,coupon_required,is_active,channel_scope) values('QA delivery','QACOD5','delivery','fixed',5,5,true,true,'online');

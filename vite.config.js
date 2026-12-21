@@ -48,7 +48,7 @@ export default defineConfig({
       if (branch === 'test-order-system' && /^[a-f0-9]{40}$/.test(commit || '')) {
         const check = readFileSync(new URL('./release/335/device-check.html', import.meta.url),'utf8');
         const qr = await QRCode.toDataURL('SHOP-334-TEST',{width:310,margin:4});
-        this.emitFile({type:'asset',fileName:'check-334.html',source:check.replace('__CHECK_QR__',qr)});
+        this.emitFile({type:'asset',fileName:'check-334.html',source:check.replace('__CHECK_QR__',qr).replace('__CHECK_VERSION__',commit)});
         this.emitFile({
           type: 'asset',
           fileName: 'preview-version.json',

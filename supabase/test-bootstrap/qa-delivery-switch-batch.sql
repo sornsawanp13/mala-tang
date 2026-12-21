@@ -1,5 +1,13 @@
 -- mala-tang-test only. Verify checkout, quote and assignment in one rollback batch.
 begin;
+
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
+
+-- Exercise polygon routing independently of the distance rate feature.
+update public.delivery_distance_rates set enabled=false where id=1;
 select set_config('request.jwt.claim.sub',(select id::text from auth.users where email='owner@example.com'),true);
 insert into public.delivery_service_zones(name,boundary,delivery_fee,is_active)
   values ('QA switch zone','[[13.7,100.4],[13.8,100.4],[13.8,100.6],[13.7,100.6]]',20,true);

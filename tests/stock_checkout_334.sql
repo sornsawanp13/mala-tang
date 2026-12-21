@@ -1,5 +1,9 @@
 -- Only run against the isolated mala-tang-test fixture. Every section rolls back.
 begin;
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
 create temp table qa_stock_actors as select id,split_part(email,'@',1) label from auth.users where email in ('owner@example.com','pos@example.com');
 grant select on qa_stock_actors to authenticated;
 insert into public.ingredients(name,category,price_per_100g,weight_options,is_available,stock_grams,uses_shop_price)
@@ -25,6 +29,10 @@ select name,stock_grams,unit_cost from public.ingredients i join public.inventor
 rollback;
 -- Use only on mala-tang-test. Test input prices never become historical data.
 begin;
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
 create temp table qa_actors as select id,split_part(email,'@',1) label from auth.users
   where email in ('owner@example.com','pos@example.com');
 grant select on qa_actors to authenticated,service_role;
@@ -122,6 +130,10 @@ rollback;
 
 -- Use only on mala-tang-test. Test input prices never become historical data.
 begin;
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
 create temp table qa_actors as select id,split_part(email,'@',1) label from auth.users
   where email in ('owner@example.com','pos@example.com');
 grant select on qa_actors to authenticated,service_role;

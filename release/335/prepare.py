@@ -15,8 +15,8 @@ def collect():
     with manifest.open(encoding='utf-8', newline='') as fp:
         rows = list(csv.DictReader(fp))
     versions = [r['version'] for r in rows]
-    if len(rows) != 79 or versions != sorted(set(versions)):
-        raise ValueError('Expected 79 unique versions in ledger order')
+    if len(rows) != 85 or versions != sorted(set(versions)):
+        raise ValueError('Expected 85 unique versions in ledger order')
     result = {'migrations.csv': manifest.read_bytes(), 'README.md': (HERE / 'README.md').read_bytes()}
     for r in rows:
         version, name = r['version'], r['name']
@@ -53,7 +53,7 @@ def main():
     parser.add_argument('--out', type=Path, help='new ZIP outside this repository')
     out = parser.parse_args().out
     files = collect()
-    print('Verified 79 migration checksums and 2 prerequisites')
+    print('Verified 85 migration checksums and 2 prerequisites')
     if out:
         if out.suffix != '.zip' or out.resolve().is_relative_to(ROOT):
             parser.error('Choose an external .zip path')

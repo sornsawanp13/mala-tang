@@ -1,5 +1,11 @@
 -- Run only against mala-tang-test using an admin SQL session and the seeded 15 THB QA product.
 begin;
+
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
+update public.sales_configuration set coupons_enabled=true where id=1;
 update public.shop_settings set promotions_enabled=true where id=1;
 create temp table qa_cases as select * from (values ('percent',10,4.5),('fixed',5,5),('minimum_amount',5,5),('schedule',5,5),('product',10,4.5),('category',10,4.5),('bundle',1,5),('buy_x_get_y',1,15)) v(kind,val,expected);
 insert into public.promotions(code,name,is_active,coupon_required,channel_scope,promotion_type,discount_type,discount_value,minimum_amount,target_product_ids,target_category_ids,buy_quantity,reward_quantity,reward_product_id,bundle_price)

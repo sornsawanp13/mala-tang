@@ -1,5 +1,11 @@
 -- Run only in mala-tang-test; all QA fixtures and orders roll back together.
 begin;
+
+do $guard$ begin if not exists (select 1 from supabase_migrations.schema_migrations where version='20261129120509' and name='qa_seed_test_only')
+    or not exists (select 1 from public.ingredients where name='QA TEST ONLY — ผักทดสอบ')
+    or not exists (select 1 from public.soups where name='QA TEST ONLY — ซุปทดสอบ')
+ then raise exception 'isolated mala-tang-test only'; end if; end $guard$;
+update public.sales_configuration set coupons_enabled=true where id=1;
 update public.shop_settings set promotions_enabled=true,promotion_stacking_enabled=true where id=1;
 insert into public.promotions(code,name,promotion_type,discount_type,discount_value,coupon_required,stackable,release_on_cancel,usage_limit,is_active,channel_scope)
 values ('QA-RETURN-A','QA return','fixed','fixed',2,true,true,true,1,true,'both'),

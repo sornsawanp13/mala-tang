@@ -156,6 +156,8 @@ def check_role(browser, origin, role, batch=False):
             answer = {}
         else:
             answer = []
+        if table == 'read_customer_signage':
+            return route.fulfill(json=answer, headers={'x-qa-signage':str(bool(answer['ads']))})
         route.fulfill(json=answer)
     context = browser.new_context(service_workers='block')
     context.route('**/*',backend)
@@ -249,9 +251,14 @@ def check_role(browser, origin, role, batch=False):
             page.goto(origin+'/?pos-display='+actor)
             ad = page.get_by_alt_text('QA ad')
             expect(ad).to_be_visible()
-            switch('signage_ads',False)
-            expect(ad).to_have_count(0)
-            switch('signage_ads',True)
+            # Wait for each settings-triggered reload before flipping the flag again.
+            # An early empty response may otherwise race with the next refresh.
+            for enabled in (False, True):
+                with page.expect_response(lambda r: urlsplit(r.url).path.endswith('/read_customer_signage') and r.headers.get('x-qa-signage') == str(enabled)) as loaded:
+                    switch('signage_ads',enabled)
+                assert bool(loaded.value.json()['ads']) == enabled
+                if not enabled:
+                    expect(ad).to_have_count(0)
             expect(ad).to_be_visible()
             print('PASS signage',flush=True)
             if batch=='signage':

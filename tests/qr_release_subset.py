@@ -22,13 +22,14 @@ with tempfile.TemporaryDirectory() as name:
     output=work/'delta'
     with (kit/'migrations.csv').open() as f:
         versions=list(csv.DictReader(f))
-    assert versions[-1]['name']=='pickup_qr_slip_status'
-    write(ledger,[['version','name','sha256']]+[[r[k] for k in ('version','name','sha256')] for r in versions[:-1]])
+    target,=[r for r in versions if r['name']=='pickup_qr_slip_status']
+    write(ledger,[['version','name','sha256']]+[[r[k] for k in ('version','name','sha256')] for r in versions if r!=target])
     cmd=[sys.executable,'-B',str(kit/'delta.py'),str(ledger)]
     subprocess.run(cmd+[str(choices)],check=True)
     with choices.open() as f:
         rows=list(csv.reader(f))
-    assert len(rows)==82 and rows[-1][2]=='REVIEW'
+    pending,=[r for r in rows[1:] if r[0].startswith('reference/'+target['version']+'_')]
+    assert len(rows)==len(versions)+3 and pending[2]=='REVIEW'
     for row in rows[1:]:
         row[-1]='SKIP'
     write(choices,rows)
@@ -39,7 +40,7 @@ with tempfile.TemporaryDirectory() as name:
         assert (r.returncode==0)==expected, r.stderr
 
     verify(True)
-    rows[-1][-1]='APPLY'
+    pending[-1]='APPLY'
     write(choices,rows)
     verify(False)
     subprocess.run(args,check=True)

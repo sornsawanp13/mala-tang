@@ -16,8 +16,8 @@ b,a,output{color:#93271c}output{display:block;margin-top:6px;overflow-wrap:anywh
 </style>
 <main>
 <b>ซุปซุป หม่าล่า • 334</b><h1>ตรวจเครื่องก่อนเปิดร้าน</h1>
-<p>ใช้เฉพาะเว็บทดสอบ ผลแสดงในหน้านี้เท่านั้น ไม่มีการบันทึกบิลหรือส่งภาพและพิกัดให้ร้าน การตอบสนองของเบราว์เซอร์ยังต้องเทียบกับอุปกรณ์จริง</p>
-<a href="/">กลับร้านทดสอบ</a>
+<p>ใช้เฉพาะเว็บทดสอบ บันทึกผลที่เลือกไว้ในเบราว์เซอร์นี้ตามรุ่นเว็บ ไม่มีการบันทึกบิลหรือส่งภาพและพิกัดให้ร้าน การตอบสนองของเบราว์เซอร์ยังต้องเทียบกับอุปกรณ์จริง</p>
+<a href="/">กลับร้านทดสอบ</a> · <a href="/?pos-display=test" target="_blank" rel="noopener">เปิดตัวอย่างจอลูกค้า</a> · <a href="#results">บันทึกผล</a>
 <section><h2>H1 · จอขายและจอลูกค้า</h2>
 <p>เปิดหน้าต่างทดสอบแล้วย้ายไปจอที่สอง ตรวจข้อความไทยและยอด 75 บาท</p>
 <button id="display">เปิดหน้าต่างตัวอย่าง</button><output id="d"></output></section>
@@ -39,7 +39,16 @@ b,a,output{color:#93271c}output{display:block;margin-top:6px;overflow-wrap:anywh
 <button id="gps">ลองรับตำแหน่ง</button> <button id="camera">ลองเปิดกล้อง</button>
 <output id="g"></output><output id="c"></output></section>
 <section><h2>H7 · เว็บแอปและเครือข่าย</h2><p>เปิดร้านทดสอบก่อนเพื่อติดตั้งส่วนออฟไลน์ แล้วกลับมาตรวจอีกครั้ง</p>
-<button id="check">ตรวจอีกครั้ง</button><output id="network"></output><output id="pwa"></output></section></main>
+<button id="check">ตรวจอีกครั้ง</button><output id="network"></output><output id="pwa"></output></section>
+<section id="results">
+<h2>ผลตรวจอุปกรณ์ของร้าน</h2>
+<p>เลือกผลหลังตรวจด้วยตนเอง ข้อที่ไม่มีอุปกรณ์ให้เลือก “ไม่ใช้” ผลแต่ละเครื่องเก็บแยกกัน ไม่มีการส่งข้อมูลอัตโนมัติ</p>
+<div id="items"></div>
+<output id="progress" aria-live="polite"></output>
+<small id="local"></small>
+<button id="export" type="button">ดาวน์โหลดผลตรวจ</button>
+<p>ไฟล์ข้อความมีเฉพาะรุ่นเว็บ เวลา และผลที่เลือก ไม่มีพิกัด รูปถ่าย หรือข้อมูลการขาย</p>
+</section></main>
 <div id="ticket"><strong>ซุปซุป หม่าล่า</strong><div id="paper"></div>ทดสอบเท่านั้น • ไม่มีการรับเงิน</div>
 <script>
 const el=id=>document.getElementById(id), show=(id,s)=>{el(id).textContent=s}
@@ -80,6 +89,38 @@ el('camera').onclick=async()=>{
  }catch{show('c','เปิดกล้องไม่ได้ ตรวจสิทธิ์และแอปอื่นที่ใช้กล้อง')}
  finally{stream?.getTracks().forEach(t=>t.stop());el('camera').disabled=false}
 }
+const build='__CHECK_VERSION__'
+const storageKey='mala-device-334-'+build
+const names=['H1 จอเคาน์เตอร์และจอลูกค้า','H2 น้ำหนักสุทธิเทียบเครื่องชั่ง','H3 ใบเสร็จ','H3 ใบครัว','H4 ลิ้นชักเงิน','H5 อ่าน QR ทดสอบ','H6 พิกัด GPS','H6 กล้อง','H7 เปิดจากไอคอนและออฟไลน์']
+const choices=['ยังไม่ได้ลอง','ผ่าน','พบปัญหา','ไม่ใช้']
+let stored=[]
+try{const data=JSON.parse(localStorage.getItem(storageKey));if(Array.isArray(data))stored=data}catch{}
+const menus=names.map((name,i)=>{
+ const label=document.createElement('label'),menu=document.createElement('select')
+ label.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #eeded5;padding:6px 0'
+ label.append(name,menu)
+ for(const choice of choices)menu.add(new Option(choice,choice))
+ if(choices.includes(stored[i]))menu.value=stored[i]
+ menu.onchange=()=>summary(true)
+ el('items').append(label)
+ return menu
+})
+function summary(save){
+ const values=menus.map(m=>m.value)
+ show('progress',choices.map(x=>x+' '+values.filter(v=>v===x).length).join(' · '))
+ if(save)try{
+   localStorage.setItem(storageKey,JSON.stringify(values));show('local','บันทึกในเครื่องนี้แล้ว ')
+ }catch{show('local','บันทึกในเครื่องไม่ได้ กรุณาดาวน์โหลดผลก่อนปิดหน้า ')}
+}
+summary(false)
+el('export').onclick=()=>{
+ const text=['ซุปซุป หม่าล่า • ผลที่ผู้ใช้อุปกรณ์ระบุเอง','รุ่น '+build,'ส่งออก '+new Date().toISOString(),...names.map((n,i)=>n+' — '+menus[i].value)].join('\n')
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob(['\uFEFF',text],{type:'text/plain;charset=utf-8'}))
+ link.download='device-334-'+build.slice(0,7)+'.txt'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
 let seq=0
 async function check(){
  const n=++seq
@@ -89,7 +130,7 @@ async function check(){
   const response=await fetch('/preview-version.json',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)})
   const data=await response.json()
   if(!response.ok||data.branch!=='test-order-system'||!/^[0-9a-f]{40}$/.test(data.commit))throw Error()
-  if(n===seq)show('network','เชื่อมต่อ Preview ได้ รุ่น '+data.commit.slice(0,7))
+  if(n===seq)show('network',data.commit===build?'เชื่อมต่อ Preview ได้ รุ่น '+build.slice(0,7):'มีรุ่นใหม่ กรุณาดาวน์โหลดผลเดิมก่อนโหลดหน้าใหม่')
  }catch{if(n===seq)show('network','ยังยืนยันการเชื่อมต่อ Preview ไม่ได้')}
 }
 el('check').onclick=check
