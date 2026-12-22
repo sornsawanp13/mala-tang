@@ -26,6 +26,11 @@ const css=`
 .shop-hero nav button{color:inherit;background:#0002;border:1px solid currentColor;min-height:42px}
 .shop-hero nav button:hover{background:#8885}
 .shop-hero .hero-nav{display:flex;flex-wrap:wrap;gap:9px;flex:1 1 320px;align-items:center}
+.shop-hero .brand-row{display:flex;align-items:center;justify-content:space-between;gap:3%;margin-top:clamp(24px,5cqw,48px)}
+.shop-hero .brand-copy{min-width:0}
+.shop-hero .brand-row .brand-copy h1{margin-top:0;font-size:min(var(--hero-size),13cqw)}
+.shop-hero .brand-mark{width:clamp(82px,31%,220px);height:auto;flex:none;object-fit:contain}
+@container(max-width:320px){.shop-hero .brand-row .brand-copy p,.shop-hero .brand-row .price{font-size:14px}.shop-hero .brand-row .price{padding:7px 10px}}
 .shop-hero .hero-copy{max-width:1080px;margin:auto}
 .shop-hero .hero-copy h1{color:inherit;font-size:clamp(28px,calc(var(--hero-size) * .38 + 4.5cqw),var(--hero-size));line-height:1.24;margin:48px 0 8px;white-space:pre-line}
 .shop-hero .hero-copy p{color:inherit;margin:8px 0 16px;white-space:pre-line}
@@ -98,6 +103,7 @@ export function ShopHeader({prices,theme,logo,name,open,close,phone,actions,warn
  const v=clean(theme), bg=asset(v.banner,preview), icon=asset(logo,preview);
  const badge=v.autoPrice?menuBadge(prices):v.badge;
  const decorated=v.spices&&!bg;
+ const showMark=!icon&&!bg&&!decorated&&v.align==='left';
  const l=v.logoSide, justify={left:'flex-start',center:'center',right:'flex-end',spread:'space-evenly'};
  const rgb=[1,3,5].map(i=>parseInt(v.accent.slice(i,i+2),16));
  const dark=rgb[0]*.299+rgb[1]*.587+rgb[2]*.114>145;
@@ -114,11 +120,16 @@ export function ShopHeader({prices,theme,logo,name,open,close,phone,actions,warn
    {children}
    {bg&&v.full&&<img src={bg} alt={v.headline} style={{display:'block',width:'100%',height:'auto',margin:'22px auto 0',borderRadius:12}}/>}
    <div className={'hero-copy'+(decorated?' spice-copy':'')} style={{textAlign:v.align}}>
+     <div className={showMark?'brand-row':undefined}>
+     <div className={showMark?'brand-copy':undefined}>
      {!(bg&&v.full)&&<h1>{v.headline}</h1>}
      {open&&close&&<p>เวลาเปิดร้าน {open}–{close} น.</p>}
      {phone&&<p><a href={preview?undefined:'tel:'+phone} style={{color:'inherit'}}>โทรหาร้าน {phone}</a></p>}
      {!(bg&&v.full)&&v.caption&&<p>{v.caption}</p>}
      {!(bg&&v.full)&&badge&&<span className="price" style={{background:v.accent,color:dark?'#321617':'white'}}>{badge}</span>}
+     </div>
+     {showMark&&<img className="brand-mark" src="/soupsoup-white.webp" alt="ซุปซุป หม่าล่า" width="420" height="420"/>}
+     </div>
    </div>
  </header>;
 }
