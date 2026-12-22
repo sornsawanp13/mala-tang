@@ -141,7 +141,28 @@ function playOrderTone(){
   }catch{/* Audio is optional on devices with playback restrictions. */}
 }
 
+function StorefrontView({onClose}) {
+  const dialog=useRef(null);
+  useEffect(()=>{
+    const root=document.documentElement;
+    const previous=root.style.overflow;
+    root.style.overflow='hidden';
+    dialog.current.showModal();
+    return ()=>{root.style.overflow=previous;};
+  },[]);
+  return <dialog ref={dialog} aria-label="ดูหน้าร้าน" onClose={onClose}
+    style={{margin:0,padding:0,border:0,width:'100%',maxWidth:'100%',height:'100%',maxHeight:'100%',overflow:'hidden'}}>
+    <div style={{display:'flex',flexDirection:'column',height:'100%'}}>
+      <div style={{background:'#72101a',padding:'calc(8px + env(safe-area-inset-top)) 14px 8px'}}>
+        <button type="button" style={{color:'#85131d',fontWeight:600}} onClick={()=>dialog.current.close()}>← กลับหลังร้าน</button>
+      </div>
+      <iframe title="หน้าร้านสำหรับลูกค้า" src="/" style={{flex:1,minHeight:0,width:'100%',border:0}} />
+    </div>
+  </dialog>;
+}
+
 function App() {
+  const [viewStore,setViewStore]=useState(false);
   const features=useShopFeatures(db);
   const [installPrompt,setInstallPrompt]=useState(null);
   const [installHelp,setInstallHelp]=useState(false);
@@ -1439,6 +1460,7 @@ function App() {
 
   return (
     <>
+      {staffEntry && viewStore && <StorefrontView onClose={()=>setViewStore(false)} />}
       <ShopHeader prices={salesConfig?.weighted_sales?salesConfig.weight_prices:null}
         theme={{...deliverySettings.print?.store_theme,title:salesConfig?.theme_title??deliverySettings.print?.store_theme?.title,color:salesConfig?.theme_color??deliverySettings.print?.store_theme?.color}}
         logo={salesConfig?.logo_url} name={salesConfig?.shop_name} open={salesConfig?.open} close={salesConfig?.close} phone={shopPhone}
@@ -1446,7 +1468,7 @@ function App() {
         actions={<>
           <button type="button" onClick={installApp}>ติดตั้งแอป</button>
           {staffEntry ? (
-            <button type="button" onClick={()=>window.location.assign('/')}>หน้าร้าน</button>
+            <button type="button" onClick={()=>setViewStore(true)}>หน้าร้าน</button>
           ) : page === 'shop' ? (
             <button type="button" onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
           ) : (
