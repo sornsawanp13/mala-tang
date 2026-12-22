@@ -1,5 +1,5 @@
-const CACHE_NAME = 'mala-shop-shell-v2';
-const SHELL_FILES = ['/manifest.webmanifest', '/mala-icon.svg'];
+const CACHE_NAME = 'mala-shop-shell-v3';
+const SHELL_FILES = ['/manifest.webmanifest', '/soupsoup-180.png', '/soupsoup-192.png', '/soupsoup-512.png'];
 const API_PREFIXES = ['/rest/v1/', '/functions/v1/', '/auth/v1/', '/storage/v1/'];
 
 // Cache the Vite entry files with the HTML, including on the first visit
