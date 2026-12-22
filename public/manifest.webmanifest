@@ -1,0 +1,14 @@
+{
+  "name": "ร้านหม่าล่าทั่ง",
+  "short_name": "หม่าล่าทั่ง",
+  "description": "สั่งหม่าล่าทั่งและเมนูอื่นจากร้าน",
+  "lang": "th-TH",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf6f1",
+  "theme_color": "#a71920",
+  "icons": [
+    { "src": "/mala-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
