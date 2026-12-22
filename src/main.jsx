@@ -26,8 +26,13 @@ const supabaseKey = isTestEnvironment
   ? TEST_SUPABASE_PUBLISHABLE_KEY
   : import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+// Public pages must never resume a staff session from this browser.
+const staffEntry = /^\/admin\/?$/.test(window.location.pathname)
+  && !new URLSearchParams(window.location.search).get('pos-display');
 const db = supabaseUrl && supabaseKey
-  ? createClient(supabaseUrl, supabaseKey)
+  ? createClient(supabaseUrl, supabaseKey, staffEntry ? {} : {
+      auth: { storageKey: 'mala-public', persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    })
   : null;
 
 const emptyIngredient = {
@@ -352,7 +357,7 @@ function App() {
     } catch(e){setNotice(e.message);} finally {uploadLock.current=false;setUploading(false);}
   }
 
-  const [page, setPage] = useState('shop');
+  const [page, setPage] = useState(staffEntry ? 'admin' : 'shop');
   const [history,setHistory] = useState(()=>{
     try { const h=JSON.parse(localStorage.getItem('mala-tracking-v1')||'[]'); return Array.isArray(h)?h:[]; } catch { return []; }
   });
@@ -595,6 +600,7 @@ function App() {
     loadMenu();
     loadSauces();
 
+    if (!staffEntry) return;
     db.auth.getSession().then(({ data }) => {
       setSession(data.session);
     });
@@ -1439,16 +1445,13 @@ function App() {
         warning={isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
         actions={<>
           <button type="button" onClick={installApp}>ติดตั้งแอป</button>
-          <button onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
-          <button
-            onClick={() =>
-              setPage(
-                page === 'shop' ? 'admin' : 'shop'
-              )
-            }
-          >
-            {page === 'shop' ? 'หลังร้าน' : 'หน้าร้าน'}
-          </button>
+          {staffEntry ? (
+            <button type="button" onClick={()=>window.location.assign('/')}>หน้าร้าน</button>
+          ) : page === 'shop' ? (
+            <button type="button" onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
+          ) : (
+            <button type="button" onClick={()=>setPage('shop')}>หน้าร้าน</button>
+          )}
         </>}>
         {installHelp&&<section role="dialog" aria-modal="true" aria-labelledby="install-app-title" className="install-help"><h2 id="install-app-title">ติดตั้งเว็บเป็นแอป</h2><p>Android หรือคอมพิวเตอร์: เปิดเมนูเบราว์เซอร์ แล้วเลือก “ติดตั้งแอป” หรือ “เพิ่มไปยังหน้าจอหลัก”</p><p>iPhone/iPad: แตะปุ่มแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม”</p><button type="button" onClick={()=>setInstallHelp(false)}>เข้าใจแล้ว</button></section>}
       </ShopHeader>
