@@ -46,6 +46,10 @@ export default defineConfig({
       const branch = process.env.CF_PAGES_BRANCH;
       const commit = process.env.CF_PAGES_COMMIT_SHA;
       if (branch === 'test-order-system' && /^[a-f0-9]{40}$/.test(commit || '')) {
+        // Standalone preview only. No shop app, API client or external scripts.
+        const keyPage = readFileSync(new URL('./release/335/shop-key.html', import.meta.url), 'utf8');
+        const pgp = readFileSync(new URL('./node_modules/openpgp/dist/openpgp.min.js', import.meta.url), 'utf8').split('//# sourceMappingURL')[0];
+        this.emitFile({type:'asset',fileName:'shop-key-335.html',source:keyPage.replace('LIBHERE',()=>pgp)});
         const check = readFileSync(new URL('./release/335/device-check.html', import.meta.url),'utf8');
         const qr = await QRCode.toDataURL('SHOP-334-TEST',{width:310,margin:4});
         this.emitFile({type:'asset',fileName:'check-334.html',source:check.replace('__CHECK_QR__',qr).replace('__CHECK_VERSION__',commit)});

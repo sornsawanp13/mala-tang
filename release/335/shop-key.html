@@ -1,0 +1,64 @@
+<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>ซุปซุป หม่าล่า • กุญแจสำรอง</title>
+<style>body{background:#faf5ee;color:#281e19;font:17px/1.65 system-ui;margin:0 auto;padding:25px;max-width:680px}h1{font-size:1.65em}b,h1{color:#971e21}section{background:white;border:1px solid #ebdbcd;border-radius:18px;padding:22px;margin:15px 0}label{display:block}input,button{font:inherit;display:block;margin:6px 0 12px;padding:10px;border:1px solid #baa;border-radius:9px;max-width:100%;box-sizing:border-box;width:100%}button{background:#941b20;color:white;cursor:pointer}button:disabled{opacity:.5}button:disabled{cursor:wait}#msg{font-weight:600;color:#8d3217}#pub{background:#17654b}output{display:block;overflow-wrap:anywhere}small{color:#654}</style>
+<b>ซุปซุป หม่าล่า · 335</b><h1>กุญแจสำหรับสำรองข้อมูลร้าน</h1>
+<div id="ready" role="status" style="padding:12px;background:#fff1c6;border-radius:10px;margin:12px 0">หากข้อความนี้ไม่เปลี่ยน ให้เปิดลิงก์ใน Safari หรือ Chrome โดยตรง</div>ทำงานในเครื่อง ไม่ส่งรหัสผ่านหรือกุญแจออกทางอินเทอร์เน็ต หน้านี้ใช้สร้างกุญแจ ยังไม่ได้สำรองข้อมูลร้าน
+<section><strong>1 · ตั้งรหัสสำหรับเปิดกุญแจ</strong>
+<p>ตั้งรหัสใหม่อย่างน้อย 16 ตัวอักษร เก็บในตัวจัดการรหัสผ่าน ถ้าลืมรหัสหรือทำกุญแจส่วนตัวหาย จะเปิดข้อมูลสำรองไม่ได้</p>
+<label>รหัสใหม่<input type="password" id="a" autocomplete="new-password"></label>
+<label>ยืนยันรหัส<input type="password" id="b" autocomplete="new-password"></label>
+<output id="msg" aria-live="polite"></output><button id="gen" disabled type="button">สร้างกุญแจในเครื่อง</button></section>
+<section hidden id="save"><b>2 · เก็บไฟล์ส่วนตัว ห้ามส่งให้ใคร</b>
+<p>เก็บกุญแจส่วนตัวที่เข้ารหัสไว้ในที่ปลอดภัยสองแห่ง แยกจากไฟล์สำรอง อย่าแนบไฟล์ PRIVATE ในแชต</p>
+<button id="priv">บันทึก PRIVATE ไว้กับฉัน</button>
+<label>เลือกไฟล์ PRIVATE ที่เพิ่งบันทึกเพื่อตรวจในเครื่อง<input type="file" id="check"></label>
+<output id="valid"></output></section>
+<section hidden id="send"><strong>3 · ส่งเฉพาะไฟล์ PUBLIC กลับในแชต</strong><p>ตรวจชื่อไฟล์ว่าขึ้นต้นด้วย PUBLIC ก่อนแนบ ไม่ต้องแจ้งรหัสผ่าน</p><button id="pub">บันทึก PUBLIC สำหรับส่งกลับ</button><details><summary>ถ้าดาวน์โหลด PUBLIC ไม่ได้ แตะเพื่อคัดลอก</summary><textarea id="publicText" readonly style="width:100%;height:150px" aria-label="PUBLIC"></textarea></details></section>
+<small>OpenPGP.js 6.3.3 · RSA 3072 · LGPL-3.0 · github.com/openpgpjs/openpgpjs</small>
+<script>
+LIBHERE
+</script><script>
+const el=s=>document.getElementById(s)
+function download(file,data){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/plain'}));a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)}
+function validate(){
+ const a=el('a').value,b=el('b').value
+ const n=Array.from(a.trim()).length
+ el('msg').textContent=n<16?'รหัสใหม่ '+n+'/16 ตัวอักษร · อีก '+(16-n)+' ตัว':!b?'กรอกรหัสซ้ำในช่องยืนยัน':a!==b?'รหัสสองช่องยังไม่ตรงกัน':'รหัสตรงกันแล้ว กดสร้างกุญแจได้เลย'
+ return n>=16&&a===b
+}
+if(window.isSecureContext&&window.crypto?.subtle&&window.openpgp&&window.Blob&&window.File){
+ el('ready').textContent='พร้อมสร้างกุญแจบนเครื่องนี้'
+ el('ready').style.background='#d8f3e4'
+ el('gen').disabled=false
+ for(const id of ['a','b'])el(id).oninput=validate
+ validate()
+}else el('ready').textContent='เบราว์เซอร์นี้ยังไม่พร้อม ให้เปิดลิงก์ใน Safari หรือ Chrome รุ่นล่าสุด'
+el('gen').onclick=async()=>{
+ let passphrase=el('a').value
+ if(!validate()){el(Array.from(passphrase.trim()).length<16?'a':'b').focus();return}
+ el('gen').disabled=true;el('msg').textContent='กำลังสร้างและตรวจสอบกุญแจ…'
+ try{
+ const {privateKey,publicKey}=await openpgp.generateKey({type:'rsa',rsaBits:3072,userIDs:[{name:'Shop Backup 335'}],passphrase,format:'armored'})
+ const pk=await openpgp.readKey({armoredKey:publicKey})
+ const sk=await openpgp.decryptKey({privateKey:await openpgp.readPrivateKey({armoredKey:privateKey}),passphrase})
+ const data=await openpgp.encrypt({message:await openpgp.createMessage({text:'shop-335'}),encryptionKeys:pk})
+ if((await openpgp.decrypt({message:await openpgp.readMessage({armoredMessage:data}),decryptionKeys:sk})).data!=='shop-335')throw Error()
+ const id=pk.getFingerprint().slice(-12)
+ el('a').value=el('b').value=passphrase='';el('a').disabled=el('b').disabled=true
+ el('msg').textContent='ทดสอบเปิดข้อความตัวอย่างผ่าน · '+id
+ el('save').hidden=false;el('save').scrollIntoView({block:'nearest'})
+ el('priv').onclick=()=>download('PRIVATE-'+id+'.asc',privateKey)
+ el('check').onchange=async e=>{
+ el('send').hidden=true
+ const f=e.target.files[0];const ok=f&&f.size<50000&&(await f.text()).replaceAll('\r','').trim()===privateKey.replaceAll('\r','').trim()
+ el('valid').textContent=ok?'ตรวจไฟล์ตรงกันแล้ว':'ไฟล์ไม่ตรง กรุณาเลือกไฟล์ที่เพิ่งบันทึก'
+ el('send').hidden=!ok
+ if(ok)el('send').scrollIntoView({block:'nearest'})
+ }
+ el('publicText').value=publicKey
+ el('publicText').onclick=()=>el('publicText').select()
+ el('pub').onclick=()=>download('PUBLIC-'+id+'.txt',publicKey)
+ }catch{el('gen').disabled=false;el('msg').textContent='สร้างไม่ได้ ลองเปิดลิงก์ใน Safari หรือ Chrome โดยตรง หรือใช้ Chrome บนคอมพิวเตอร์'}
+}
+</script></html>
