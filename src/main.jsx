@@ -519,6 +519,12 @@ function App() {
   const [ordersLoaded,setOrdersLoaded]=useState(false);
   const [deliveryStaff,setDeliveryStaff]=useState([]);
   const [clock,setClock]=useState(Date.now());
+  const [showHistory,setShowHistory]=useState(false);
+  useEffect(()=>{
+    setShowHistory(false);
+    setHistorySearch('');
+    setHistoryDate('');
+  },[session?.user?.id,adminTab,isAdmin]);
   const [historySearch,setHistorySearch]=useState('');
   const [historyDate,setHistoryDate]=useState('');
   useEffect(()=>{const t=setInterval(()=>setClock(Date.now()),1000);return ()=>clearInterval(t);},[]);
@@ -2017,11 +2023,16 @@ function App() {
                       โหลดออเดอร์
                     </button>
 
+                    <button type="button" aria-expanded={showHistory} onClick={()=>setShowHistory(open=>!open)}>
+                      {showHistory?'ซ่อนประวัติออเดอร์':'ดูประวัติออเดอร์'}
+                    </button>
+                    {showHistory && <div className="choices">
                     <label>ค้นหาประวัติ<input value={historySearch} onChange={e=>setHistorySearch(e.target.value)} placeholder="เลขออเดอร์"/></label>
                     <label>วันที่รับออเดอร์<input type="date" value={historyDate} onChange={e=>setHistoryDate(e.target.value)}/></label>
+                    </div>}
                     <h3>ออเดอร์ที่กำลังดำเนินการ ({activeOrders.length})</h3>
                     {ordersLoaded && !activeOrders.length && <p style={{textAlign:'center',padding:20}}>✓ ไม่มีออเดอร์ที่กำลังดำเนินการ</p>}
-                    {[...activeOrders,...pastOrders].map((order,index) => {
+                    {(showHistory ? [...activeOrders,...pastOrders] : activeOrders).map((order,index) => {
                       const closed=closedOrder(order);
                       const color=({pending:'#b91c1c',preparing:'#cc802d',ready:'#367b40',delivering:'#2563eb',arrived:'#367b40'})[order.order_status]||'#666';
                       const awaitingAcceptance=order.acceptance_required===true && !order.accepted_at && order.order_status==='pending';
@@ -2124,11 +2135,11 @@ function App() {
                         </div>
                       </>;
                       return <React.Fragment key={order.id}>
-                        {index===activeOrders.length && <h3>ประวัติออเดอร์ที่เสร็จสิ้น ({pastOrders.length})</h3>}
+                        {index===activeOrders.length && <h3>ประวัติออเดอร์ที่เสร็จสิ้นหรือยกเลิก ({pastOrders.length})</h3>}
                         {closed ? <details className="panel" style={{padding:12,marginBottom:8}}><summary style={{cursor:'pointer'}}><b>{order.order_status==='completed'?'✓':'×'} {order.order_number} · {money(order.total_amount)} บาท</b><small> {order.order_bowls?.length||1} ถ้วย · {statusLabel}</small></summary>{body}</details> : <article className="order" style={{border:`2px solid ${color}`,padding:12,marginBottom:16,display:'block'}}><div style={{background:color,color:'#fff',padding:14,borderRadius:8}}><div className="line"><strong style={{fontSize:22}}>{order.order_number}</strong><b>{statusLabel}</b></div><p>รับออเดอร์มาแล้ว {elapsed(order)} นาที</p><b>{money(order.total_amount)} บาท</b></div>{body}</article>}
                       </React.Fragment>;
                     })}
-                    {ordersLoaded && !pastOrders.length && <p>ไม่มีประวัติออเดอร์ที่ตรงกับการค้นหา</p>}
+                    {showHistory && ordersLoaded && !pastOrders.length && <p>ไม่มีประวัติออเดอร์ที่ตรงกับการค้นหา</p>}
 
                   </>
                 ) : adminTab === 'soups' ? (owner?<>
