@@ -141,6 +141,18 @@ function playOrderTone(){
   }catch{/* Audio is optional on devices with playback restrictions. */}
 }
 
+function TeamSwitch({inStore=false, onSwitch}) {
+  return <div role="group" aria-label="สลับหน้าร้านและหลังร้าน"
+    style={{display:'flex',justifyContent:'center',gap:8,position:'sticky',top:0,zIndex:8,background:'#72101a',padding:'calc(7px + env(safe-area-inset-top)) 10px 7px'}}>
+    {['หลังร้าน','หน้าร้าน'].map((label,i)=>{
+      const selected=Boolean(i)===inStore;
+      return <button key={label} type="button" aria-pressed={selected} disabled={selected}
+        style={{flex:'1 1 0',maxWidth:220,minHeight:44,fontWeight:600,background:selected?'#fff':'transparent',color:selected?'#72101a':'#fff',opacity:1,cursor:selected?'default':'pointer'}}
+        onClick={onSwitch}>{label}</button>;
+    })}
+  </div>;
+}
+
 function StorefrontView({onClose}) {
   const dialog=useRef(null);
   useEffect(()=>{
@@ -153,9 +165,7 @@ function StorefrontView({onClose}) {
   return <dialog ref={dialog} aria-label="ดูหน้าร้าน" onClose={onClose}
     style={{margin:0,padding:0,border:0,width:'100%',maxWidth:'100%',height:'100%',maxHeight:'100%',overflow:'hidden'}}>
     <div style={{display:'flex',flexDirection:'column',height:'100%'}}>
-      <div style={{background:'#72101a',padding:'calc(8px + env(safe-area-inset-top)) 14px 8px'}}>
-        <button type="button" style={{color:'#85131d',fontWeight:600}} onClick={()=>dialog.current.close()}>← กลับหลังร้าน</button>
-      </div>
+      <TeamSwitch inStore onSwitch={()=>dialog.current.close()} />
       <iframe title="หน้าร้านสำหรับลูกค้า" src="/" style={{flex:1,minHeight:0,width:'100%',border:0}} />
     </div>
   </dialog>;
@@ -1460,16 +1470,15 @@ function App() {
 
   return (
     <>
+      {staffEntry && <TeamSwitch onSwitch={()=>setViewStore(true)} />}
       {staffEntry && viewStore && <StorefrontView onClose={()=>setViewStore(false)} />}
       <ShopHeader prices={salesConfig?.weighted_sales?salesConfig.weight_prices:null}
         theme={{...deliverySettings.print?.store_theme,title:salesConfig?.theme_title??deliverySettings.print?.store_theme?.title,color:salesConfig?.theme_color??deliverySettings.print?.store_theme?.color}}
         logo={salesConfig?.logo_url} name={salesConfig?.shop_name} open={salesConfig?.open} close={salesConfig?.close} phone={shopPhone}
         warning={isTestEnvironment&&<div className="environment-banner" role="status">สภาพแวดล้อมทดสอบ · mala-tang-test · ไม่มีการเชื่อมต่อฐาน Production</div>}
         actions={<>
-          <button type="button" onClick={installApp}>ติดตั้งแอป</button>
-          {staffEntry ? (
-            <button type="button" onClick={()=>setViewStore(true)}>หน้าร้าน</button>
-          ) : page === 'shop' ? (
+          {window.self===window.top && <button type="button" onClick={installApp}>{staffEntry?'ติดตั้งแอปทีมร้าน':'ติดตั้งแอป'}</button>}
+          {staffEntry ? null : page === 'shop' ? (
             <button type="button" onClick={()=>setPage('tracking')}>ติดตามออเดอร์</button>
           ) : (
             <button type="button" onClick={()=>setPage('shop')}>หน้าร้าน</button>

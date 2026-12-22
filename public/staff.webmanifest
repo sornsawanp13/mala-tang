@@ -1,0 +1,26 @@
+{
+  "name": "ซุปซุป หม่าล่า · ทีมร้าน",
+  "short_name": "ทีมซุปซุป",
+  "description": "หน้าร้านและหลังร้านสำหรับเจ้าของและพนักงาน",
+  "lang": "th-TH",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "background_color": "#faf6f1",
+  "theme_color": "#a71920",
+  "icons": [
+    {
+      "src": "/soupsoup-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/soupsoup-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "id": "/admin"
+}
