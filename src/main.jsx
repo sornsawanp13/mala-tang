@@ -1423,6 +1423,39 @@ function App() {
     );
   }
 
+
+  async function deleteIngredient() {
+    if (!db || !session || !isAdmin || saving || !editingId) return;
+    const item = ingredients.find(row => row.id === editingId);
+    if (!item) {
+      setNotice('ไม่พบวัตถุดิบนี้ กรุณาโหลดรายการใหม่');
+      return;
+    }
+    if (!window.confirm('ยืนยันลบวัตถุดิบ “' + item.name + '” ถาวรหรือไม่?\\nหากมีประวัติการขายหรือข้อมูลสต็อก ระบบจะป้องกันการลบเพื่อรักษาข้อมูลเดิม')) return;
+
+    setSaving(true);
+    setNotice('');
+    try {
+      const {data,error} = await db
+        .from('ingredients')
+        .delete()
+        .eq('id', editingId)
+        .select('id');
+      if (error) throw error;
+      if (!data?.length) throw new Error('ลบไม่สำเร็จ หรือไม่มีสิทธิ์ลบรายการนี้');
+      await loadMenu();
+      newIngredient();
+      setNotice('ลบวัตถุดิบ “' + item.name + '” ถาวรแล้ว');
+    } catch (error) {
+      const message = error?.code === '23503'
+        ? 'ลบไม่ได้ เพราะวัตถุดิบนี้ยังถูกใช้อ้างอิงในประวัติออเดอร์ สูตร หรือข้อมูลสต็อก ระบบจึงเก็บข้อมูลเดิมไว้'
+        : (error.message || 'ลบวัตถุดิบไม่สำเร็จ');
+      setNotice('ลบไม่สำเร็จ: ' + message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const groupedIngredients = useMemo(() => {
     const groups = {};
 
@@ -2333,12 +2366,23 @@ function App() {
                       </button>
 
                       {editingId && (
-                        <button
-                          type="button"
-                          onClick={newIngredient}
-                        >
-                          ยกเลิกการแก้ไข
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={deleteIngredient}
+                            style={{background:'#fff',color:'#b91c1c',border:'1px solid #b91c1c'}}
+                          >
+                            {saving ? 'กำลังดำเนินการ…' : 'ลบวัตถุดิบถาวร'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={newIngredient}
+                          >
+                            ยกเลิกการแก้ไข
+                          </button>
+                        </>
                       )}
                     </form>
 
